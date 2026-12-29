@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  LANE_X,
+  PLAYER_BASE_HEIGHT,
+  PLAYER_ROLL_HEIGHT,
+  BASE_MULTIPLIER_START,
+  clampLane,
+  computeScoreIncrement,
+  computeSpeed,
+  evaluateObstacleCollision,
+  formatScore,
+  getEffectiveMultiplier,
+  loadSavedProgress,
+  LOCATION_DISTANCE,
+  MAX_SPEED,
+  pickTrackPattern,
+  PLACES,
+  getPlaceForDistance,
+  resolveCrashOutcome,
+  saveProgress,
+} from './rules';
+import type { ObstacleEntity } from './types';
+
+function makeObs(overrides: Partial<ObstacleEntity>): ObstacleEntity {
+  return {
+    id: 1,
+    kind: 'train_holiday',
+    lane: 1,
+    z: -10,
+    length: 12,
+    width: 2.25,
+    height: 3.15,
+    clearanceY: 0,
+    speed: 0,
+    ...overrides,
+  };
+}
+
+test('clampLane bounds lane indices to 0, 1, 2', () => {
+  assert.equal(clampLane(-3), 0);
+  assert.equal(clampLane(0), 0);
+  assert.equal(clampLane(1), 1);
+  assert.equal(clampLane(2), 2);
+  assert.equal(clampLane(9), 2);
+});
+
+test('scoring respects base multiplier and x2 power-up', () => {
+  assert.equal(getEffectiveMultiplier(BASE_MULTIPLIER_START, 0), 17);
+  assert.equal(getEffectiveMultiplier(BASE_MULTIPLIER_START, 5), 34);
+  const s1 = computeScoreIncrement(10, 17, 0);
+  const s2 = computeScoreIncrement(10, 17, 5);
+  assert.ok(s2 > s1);
+  assert.equal(Math.round(s2), Math.round(s1 * 2));
+  assert.equal(formatScore(9321), '009321');
+});
+
+test('speed ramps smoothly and caps at max speed', () => {
+  const s0 = computeSpeed(0);
+  const s20 = computeSpeed(20);
+  const s999 = computeSpeed(999);
+  assert.ok(s20 > s0);
+  assert.equal(s999, MAX_SPEED);
+});
+
+test('low barrier is avoided when jumping over it and crashes when running into it', () => {
+  const barrier = makeObs({ kind: 'low_barrier', length: 0.9, height: 1.15, z: -10 });
+
+  const hit = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0, z: -10, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    barrier
+  );
+  assert.equal(hit.type, 'crash');
+
+  const cleared = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 1.25, z: -10, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    barrier
+  );
+  assert.equal(cleared.type, 'none');
+});
+
+test('high barrier is cleared when sliding under it and crashes when standing', () => {
+  const high = makeObs({ kind: 'high_barrier', length: 0.9, height: 2.3, clearanceY: 1.05, z: -10 });
+
+  const hit = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0, z: -10, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    high
+  );
+  assert.equal(hit.type, 'crash');
+
+  const slide = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0, z: -10, vy: 0, rolling: true, height: PLAYER_ROLL_HEIGHT },
+    high
+  );
+  assert.equal(slide.type, 'none');
+});
+
+test('ramp train supports climbing smoothly onto roof', () => {
+  const ramp = makeObs({ kind: 'train_ramp', length: 15, height: 3.05, z: -10, hasRamp: true });
+  // Near front of ramp (front edge is -2.5)
+  const res = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0.2, z: -3.2, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    ramp
+  );
+  assert.equal(res.type, 'top');
+  assert.ok(res.surfaceY > 0 && res.surfaceY < 3.05);
+});
+
+test('train side graze produces stumble instead of instant crash', () => {
+  const train = makeObs({ kind: 'train_holiday', lane: 1, z: -10, length: 12, width: 2.25 });
+  // Slightly overlapping the right edge past the front
+  const res = evaluateObstacleCollision(
+    { lane: 2, x: 1.28, y: 0, z: -10, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    train
+  );
+  assert.equal(res.type, 'stumble');
+});
+
+test('hoverboard absorbs crash and 3 hits trigger gameover', () => {
+  const saved = resolveCrashOutcome({ boardRemaining: 8, invulnerableTimer: 0, stumbleTimer: 0, lives: 3 });
+  assert.equal(saved.action, 'board_save');
+  assert.equal(saved.newBoardRemaining, 0);
+  assert.equal(saved.newLives, 3);
+  assert.ok(saved.newInvulnerableTimer > 1);
+
+  const ignored = resolveCrashOutcome({ boardRemaining: 0, invulnerableTimer: 1.1, stumbleTimer: 0, lives: 2 });
+  assert.equal(ignored.action, 'ignore');
+  assert.equal(ignored.newLives, 2);
+
+  const hit1 = resolveCrashOutcome({ boardRemaining: 0, invulnerableTimer: 0, stumbleTimer: 0, lives: 3 });
+  assert.equal(hit1.action, 'hit');
+  assert.equal(hit1.newLives, 2);
+  assert.ok(hit1.newInvulnerableTimer >= 2);
+
+  const hit2 = resolveCrashOutcome({ boardRemaining: 0, invulnerableTimer: 0, stumbleTimer: 0, lives: 2 });
+  assert.equal(hit2.action, 'hit');
+  assert.equal(hit2.newLives, 1);
+
+  const over = resolveCrashOutcome({ boardRemaining: 0, invulnerableTimer: 0, stumbleTimer: 0, lives: 1 });
+  assert.equal(over.action, 'gameover');
+  assert.equal(over.newLives, 0);
+});
+
+test('places advance in exact order from Barishal to Mollabari', () => {
+  assert.equal(PLACES.length, 8);
+  assert.equal(getPlaceForDistance(0).name, 'বরিশাল');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 1).name, 'বাকেরগঞ্জ');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 2).name, 'নেয়ামতি');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 3).name, 'বিবিচিনি');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 4).name, 'ঝোপখালী');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 5).name, 'বেতাগী');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 6).name, 'ভাগলের পাড়');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 7).name, 'মোল্লাবাড়ি');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 8).name, 'বরিশাল');
+});
+
+test('pickTrackPattern always leaves valid safe opening chunks and canal chunks', () => {
+  const c0 = pickTrackPattern(0);
+  const c1 = pickTrackPattern(1);
+  const c3 = pickTrackPattern(3);
+  assert.equal(c0.ground, 'track');
+  assert.equal(c1.ground, 'track');
+  assert.equal(c3.ground, 'canal');
+  assert.ok(c3.obstacles.some((o) => o.kind === 'ice_floe'));
+});
+
+test('saveProgress and loadSavedProgress round-trip cleanly', () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  };
+  saveProgress(mockStorage, { bestScore: 12345, totalCoins: 67, boardCount: 4, bestDistance: 420 });
+  const loaded = loadSavedProgress(mockStorage);
+  assert.deepEqual(loaded, { bestScore: 12345, totalCoins: 67, boardCount: 4, bestDistance: 420 });
+});

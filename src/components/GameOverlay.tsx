@@ -1,0 +1,559 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Heart,
+  Home,
+  MapPin,
+  Pause,
+  Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { formatScore, PLACES } from '../game/rules';
+import type { HudSnapshot } from '../game/types';
+import {
+  CrownCoinIcon,
+  DoubleScoreIcon,
+  HoverboardIcon,
+  MagnetIcon,
+  SegmentedBar,
+  StockingIcon,
+  TrophyStarIcon,
+} from './GameIcons';
+
+const HERO_PHOTO_SRC = '/assets/aistudio/IMG_20261227_194719_a88a3a17.jpg';
+const MOM_PHOTO_SRC = '/assets/aistudio/IMG_20261227_210133_c141a022.jpg';
+
+const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+function toBengaliNum(n: number): string {
+  return String(Math.max(0, Math.floor(n)))
+    .split('')
+    .map((ch) => BENGALI_DIGITS[Number(ch)] ?? ch)
+    .join('');
+}
+
+interface GameOverlayProps {
+  hud: HudSnapshot;
+  onStart: () => void;
+  onPauseToggle: () => void;
+  onReturnTitle: () => void;
+  onMuteToggle: () => void;
+  onActivateBoard: () => void;
+  onLeft: () => void;
+  onRight: () => void;
+  onJump: () => void;
+  onSlide: () => void;
+}
+
+export function GameOverlay({
+  hud,
+  onStart,
+  onPauseToggle,
+  onReturnTitle,
+  onMuteToggle,
+  onActivateBoard,
+  onLeft,
+  onRight,
+  onJump,
+  onSlide,
+}: GameOverlayProps) {
+  const showBoardBar = hud.boardRemaining > 0;
+  const showX2Bar = hud.x2Remaining > 0;
+  const showMagnetBar = hud.magnetRemaining > 0;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      {/* ==================== TITLE SCREEN ==================== */}
+      {hud.phase === 'title' && (
+        <div className="pointer-events-none flex h-full w-full flex-col justify-between p-5 sm:p-8 lg:p-10">
+          {/* Top-right mute toggle */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={hud.muted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onMuteToggle();
+              }}
+              className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow transition-transform cursor-pointer"
+            >
+              {hud.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+            </button>
+          </div>
+
+          {/* Asymmetric left/bottom hero title lockup over calm blue sky */}
+          <div className="flex flex-1 items-end md:items-center pb-4 md:pb-0">
+            <div className="flex max-w-md flex-col items-center md:items-start text-center md:text-left mx-auto md:mx-0">
+              {/* Smiling child & Mother photo medallions */}
+              <div className="mb-3 flex items-center gap-3">
+                <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-full border-4 border-[#fff6e5] shadow-[0_6px_0_#a32556,0_12px_24px_rgba(16,42,86,0.4)] bg-[#e84a84]">
+                  <img
+                    src={HERO_PHOTO_SRC}
+                    alt="বাবুর ছবি"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                  />
+                </div>
+                <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-full border-3 border-[#ffe8b3] shadow-[0_5px_0_#8f5c1a,0_10px_20px_rgba(16,42,86,0.35)] bg-[#f4c77b]">
+                  <img
+                    src={MOM_PHOTO_SRC}
+                    alt="বাবুর মা"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                  />
+                </div>
+                {hud.bestScore > 0 && (
+                  <div className="flex flex-col items-start pl-1">
+                    <span className="text-xs font-semibold text-[#ffe88a] hud-stroke-sm">
+                      সর্বোচ্চ স্কোর
+                    </span>
+                    <span className="font-game-num text-2xl sm:text-3xl font-bold text-white hud-stroke">
+                      {formatScore(hud.bestScore)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Bespoke SVG Title Emblem */}
+              <svg
+                viewBox="0 0 380 124"
+                className="w-[300px] sm:w-[370px] h-auto drop-shadow-[0_6px_0_rgba(16,42,86,0.6)]"
+                role="img"
+                aria-label="বাবুর উইন্টার রান"
+              >
+                <text
+                  x="190"
+                  y="52"
+                  textAnchor="middle"
+                  fill="#ffea57"
+                  stroke="#102a56"
+                  strokeWidth="10"
+                  paintOrder="stroke fill"
+                  fontFamily="Hind Siliguri, sans-serif"
+                  fontWeight="700"
+                  fontSize="44"
+                >
+                  বাবুর
+                </text>
+                <text
+                  x="190"
+                  y="104"
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  stroke="#102a56"
+                  strokeWidth="11"
+                  paintOrder="stroke fill"
+                  fontFamily="Hind Siliguri, sans-serif"
+                  fontWeight="700"
+                  fontSize="46"
+                >
+                  উইন্টার রান
+                </text>
+              </svg>
+
+              {/* Primary Play CTA */}
+              <button
+                type="button"
+                data-start="true"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onStart();
+                }}
+                className="pointer-events-auto mt-5 flex items-center justify-center gap-3 rounded-2xl border-3 border-[#ffe0ec] bg-[#e84a84] px-10 py-3.5 text-2xl font-bold text-white game-btn-pink transition-transform hover:brightness-105 cursor-pointer whitespace-nowrap"
+              >
+                <Play className="h-6 w-6 fill-current" />
+                <span>খেলুন</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Route & gentle controls footer */}
+          <div className="flex flex-col gap-1 text-center md:text-left">
+            <p className="text-xs sm:text-sm font-bold text-[#ffec8a] hud-stroke-sm">
+              {PLACES.join(' → ')}
+            </p>
+            <p className="text-sm sm:text-base font-semibold text-white hud-stroke-sm">
+              ← → লেন বদল · ↑ উঁচু লাফ (২ বার) · ↓ স্লাইড · ৩ বার আঘাত হলে মা ধরবে
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== PLAYING HUD ==================== */}
+      {hud.phase === 'playing' && (
+        <div className="pointer-events-none flex h-full w-full flex-col justify-between p-3 sm:p-5">
+          {/* Top row: Left Score Cluster | Right Pause + Photo Best Score */}
+          <div className="flex items-start justify-between gap-2">
+            {/* Top-left Score, Coins & Stockings (matches reference screenshots!) */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <TrophyStarIcon className="h-8 w-8 sm:h-10 sm:w-10 shrink-0" />
+                <span
+                  data-testid="hud-score"
+                  className="font-game-num text-2xl sm:text-4xl font-bold tracking-wide text-white hud-stroke leading-none"
+                >
+                  {formatScore(hud.score)}
+                </span>
+                <span
+                  className={`font-game-num text-xl sm:text-3xl font-bold -rotate-6 leading-none ml-0.5 ${
+                    hud.x2Remaining > 0
+                      ? 'text-[#66ff7a] hud-stroke'
+                      : 'text-[#ffde3b] hud-stroke-gold'
+                  }`}
+                >
+                  x{hud.effectiveMultiplier}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 pl-1">
+                <CrownCoinIcon className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" />
+                <span
+                  data-testid="hud-coins"
+                  className="font-game-num text-lg sm:text-2xl font-bold text-white hud-stroke-sm leading-none"
+                >
+                  {hud.coins}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 pl-1">
+                <StockingIcon className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" />
+                <span className="font-game-num text-base sm:text-xl font-bold text-[#ffec8a] hud-stroke-sm leading-none">
+                  {hud.stockings}/{hud.stockingTarget}
+                </span>
+              </div>
+
+              {/* Mother mini badge + 3 rosy life hearts */}
+              <div className="mt-0.5 flex items-center gap-1.5 pl-0.5">
+                <div className="h-8 w-8 overflow-hidden rounded-full border-2 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_2px_0_#102a56]">
+                  <img
+                    src={MOM_PHOTO_SRC}
+                    alt="বাবুর মা"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                  />
+                </div>
+                <div className="flex items-center gap-1" aria-label={`সুযোগ বাকি ${hud.lives}`}>
+                  {Array.from({ length: hud.maxLives }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`h-6 w-6 sm:h-7 sm:w-7 drop-shadow-[0_2px_0_rgba(16,42,86,0.85)] transition-transform ${
+                        i < hud.lives
+                          ? 'fill-[#ff4f7a] text-[#fff0f4] scale-100'
+                          : 'fill-[#283c63]/65 text-[#95b1d6]/70 scale-90'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Top-center current location name banner (exact viewport center) */}
+            <div
+              data-testid="hud-place"
+              className="fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-2xl border-2 border-[#ffe48c] bg-[#1552a1]/92 px-3.5 py-1.5 shadow-[0_4px_0_#0e2d5c] whitespace-nowrap"
+            >
+              <MapPin className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-[#ffda4d]" />
+              <span className="text-sm sm:text-lg font-bold text-white leading-none">
+                {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+              </span>
+            </div>
+
+            {/* Top-right Controls + Real Child Portrait & Best Score */}
+            <div className="flex flex-col items-end gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={hud.muted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onMuteToggle();
+                  }}
+                  className="pointer-events-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
+                >
+                  {hud.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="বিরতি"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onPauseToggle();
+                  }}
+                  className="pointer-events-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
+                >
+                  <Pause className="h-5 w-5 fill-current" />
+                </button>
+              </div>
+
+              {/* Character portrait card + Best score (matching reference slot!) */}
+              <div className="flex flex-col items-center">
+                <span className="text-[11px] sm:text-xs font-bold text-white hud-stroke-sm leading-tight">
+                  সর্বোচ্চ
+                </span>
+                <div className="mt-0.5 h-12 w-12 sm:h-14 sm:w-14 overflow-hidden rounded-xl border-3 border-[#fff3d6] bg-[#e84a84] shadow-[0_3px_0_#102a56]">
+                  <img
+                    src={HERO_PHOTO_SRC}
+                    alt="বাবু"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                  />
+                </div>
+                <span className="font-game-num mt-0.5 text-sm sm:text-base font-bold text-[#ffec80] hud-stroke-sm leading-none">
+                  {hud.bestScore}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Top-center brief toast alert below place sign (clear of track sightline!) */}
+          {hud.toastText && (
+            <div className="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#ffe27a] bg-[#e84a84]/94 px-4 py-1 text-sm sm:text-base font-bold text-white shadow-[0_4px_0_rgba(12,35,70,0.55)] whitespace-nowrap">
+              {hud.toastText}
+            </div>
+          )}
+
+          {/* Bottom row: Power-ups | Big kid-friendly touch arrows | Hoverboard */}
+          <div className="flex items-end justify-between gap-2 pb-1">
+            {/* Bottom-left active timed buffs */}
+            <div className="flex flex-col gap-2 min-w-14">
+              {showX2Bar && (
+                <div className="flex items-center gap-1.5">
+                  <DoubleScoreIcon className="h-8 w-8 shrink-0" />
+                  <SegmentedBar ratio={hud.x2Remaining / hud.x2Duration} />
+                </div>
+              )}
+              {showMagnetBar && (
+                <div className="flex items-center gap-1.5">
+                  <MagnetIcon className="h-8 w-8 shrink-0" />
+                  <SegmentedBar ratio={hud.magnetRemaining / hud.magnetDuration} />
+                </div>
+              )}
+            </div>
+
+            {/* Big friendly tap arrow buttons for 4-year-olds */}
+            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="বামে যান"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onLeft();
+                }}
+                className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-2 border-[#9cd6ff] bg-[#1d7ce2]/88 text-white game-btn-shadow active:translate-y-0.5 cursor-pointer"
+              >
+                <ArrowLeft className="h-7 w-7 stroke-[2.8]" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="উঁচু লাফ দিন"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onJump();
+                }}
+                className="flex h-13 w-13 sm:h-15 sm:w-15 items-center justify-center rounded-2xl border-2 border-[#b5ffcf] bg-[#22b561]/92 text-white game-btn-green active:translate-y-0.5 cursor-pointer"
+              >
+                <ArrowUp className="h-8 w-8 stroke-[3]" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="নিচে স্লাইড করুন"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSlide();
+                }}
+                className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-2 border-[#ffe899] bg-[#f29f24]/92 text-white shadow-[0_4px_0_#995508] active:translate-y-0.5 cursor-pointer"
+              >
+                <ArrowDown className="h-7 w-7 stroke-[2.8]" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="ডানে যান"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onRight();
+                }}
+                className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl border-2 border-[#9cd6ff] bg-[#1d7ce2]/88 text-white game-btn-shadow active:translate-y-0.5 cursor-pointer"
+              >
+                <ArrowRight className="h-7 w-7 stroke-[2.8]" />
+              </button>
+            </div>
+
+            {/* Bottom-right Hoverboard button + active bar */}
+            <div className="flex items-end gap-2">
+              {showBoardBar && (
+                <div className="flex items-center gap-1.5">
+                  <HoverboardIcon className="h-8 w-8 shrink-0" />
+                  <SegmentedBar ratio={hud.boardRemaining / hud.boardDuration} />
+                </div>
+              )}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="স্লে হোভারবোর্ড চালু করুন"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onActivateBoard();
+                }}
+                className="pointer-events-auto relative flex h-13 w-13 sm:h-15 sm:w-15 flex-col items-center justify-center rounded-2xl border-3 border-[#7acaff] bg-[#185fb3]/90 text-white game-btn-shadow cursor-pointer"
+              >
+                <HoverboardIcon className="h-8 w-8 sm:h-9 sm:w-9" />
+                <span className="font-game-num absolute -top-2 -right-2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-[#102a56] bg-[#ffcb2d] px-1 text-xs font-bold text-[#102a56]">
+                  {hud.boardCount}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== PAUSED MODAL ==================== */}
+      {hud.phase === 'paused' && (
+        <div className="pointer-events-auto flex h-full w-full items-center justify-center bg-[#0d2852]/55 p-4">
+          <div className="score-card-panel flex w-full max-w-sm flex-col items-center rounded-3xl p-6 text-center">
+            <h2 className="text-3xl font-bold text-white hud-stroke">বিরতি</h2>
+
+            <div className="mt-5 flex w-full flex-col gap-3">
+              <button
+                type="button"
+                onClick={onPauseToggle}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#b5ffcf] bg-[#22b561] py-3 text-xl font-bold text-white game-btn-green cursor-pointer"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                <span>চালিয়ে যান</span>
+              </button>
+
+              <button
+                type="button"
+                data-start="true"
+                onClick={onStart}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#ffe0ec] bg-[#e84a84] py-3 text-xl font-bold text-white game-btn-pink cursor-pointer"
+              >
+                <RotateCcw className="h-5 w-5" />
+                <span>নতুন করে শুরু</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#8ecbff] bg-[#1e74d4] py-2.5 text-lg font-bold text-white game-btn-shadow cursor-pointer"
+              >
+                <Home className="h-5 w-5" />
+                <span>মূল পাতা</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== GAME OVER SCORE CARD (matches screenshot 7!) ==================== */}
+      {hud.phase === 'gameover' && (
+        <div className="pointer-events-auto flex h-full w-full items-center justify-center bg-[#286bb8]/65 p-4">
+          <div className="score-card-panel relative flex w-full max-w-sm flex-col items-center rounded-3xl px-6 pt-12 pb-6 text-center">
+            {/* Overlapping Babu & Mother photo badges */}
+            <div className="absolute -top-11 flex items-center -space-x-4">
+              <div className="h-20 w-20 overflow-hidden rounded-full border-4 border-[#fff6e5] bg-[#e84a84] shadow-[0_5px_0_#102a56]">
+                <img
+                  src={HERO_PHOTO_SRC}
+                  alt="বাবুর ছবি"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                />
+              </div>
+              <div className="h-16 w-16 overflow-hidden rounded-full border-4 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_5px_0_#102a56]">
+                <img
+                  src={MOM_PHOTO_SRC}
+                  alt="বাবুর মা"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                />
+              </div>
+            </div>
+
+            <h2 className="text-2xl sm:text-3xl font-bold text-white hud-stroke">মা ধরে ফেলেছে!</h2>
+
+            <p className="mt-1 flex items-center gap-1 text-sm font-bold text-[#ffe57f] hud-stroke-sm">
+              <MapPin className="h-4 w-4" />
+              <span>
+                {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+              </span>
+            </p>
+
+            {hud.newRecord && (
+              <p className="mt-0.5 text-sm font-bold text-[#8effb0] hud-stroke-sm">
+                নতুন রেকর্ড!
+              </p>
+            )}
+
+            {/* Score row well */}
+            <div className="score-row-well mt-4 flex w-full items-center justify-between rounded-xl px-5 py-3">
+              <span className="font-game-num text-2xl font-bold text-[#ffcb2d] hud-stroke-sm">
+                ×{hud.effectiveMultiplier}
+              </span>
+              <span
+                data-testid="gameover-score"
+                className="font-game-num text-3xl font-bold text-white"
+              >
+                {hud.score}
+              </span>
+            </div>
+
+            {/* Coins row well */}
+            <div className="score-row-well mt-3 flex w-full items-center justify-between rounded-xl px-5 py-2.5">
+              <CrownCoinIcon className="h-8 w-8" />
+              <span
+                data-testid="gameover-coins"
+                className="font-game-num text-2xl font-bold text-white"
+              >
+                {hud.coins}
+              </span>
+            </div>
+
+            {/* Best score metadata */}
+            <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-[#e6f3ff]">
+              <span>সর্বোচ্চ:</span>
+              <span className="font-game-num text-base font-bold text-[#ffe57f]">
+                {hud.bestScore}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>দূরত্ব:</span>
+              <span className="font-game-num text-base font-bold text-white">
+                {hud.distance}মি
+              </span>
+            </div>
+
+            {/* Actions */}
+            <div className="mt-5 flex w-full gap-3">
+              <button
+                type="button"
+                data-start="true"
+                onClick={onStart}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-[#b5ffcf] bg-[#22b561] py-3 text-xl font-bold text-white game-btn-green cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="h-5 w-5" />
+                <span>আবার খেলুন</span>
+              </button>
+              <button
+                type="button"
+                aria-label="মূল পাতা"
+                onClick={onReturnTitle}
+                className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border-2 border-[#8ecbff] bg-[#1e74d4] text-white game-btn-shadow cursor-pointer"
+              >
+                <Home className="h-6 w-6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
