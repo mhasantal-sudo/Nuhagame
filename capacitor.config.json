@@ -1,8 +1,7 @@
 {
   "appId": "com.babu.winterrun",
-  "appName": "বাবুর উইন্টার রান",
+  "appName": "Babur Winter Run",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
   }
