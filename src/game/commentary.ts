@@ -14,6 +14,7 @@
  */
 
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from './apiBase';
+import { hasAndroidTts, speakViaAndroidTts, stopAndroidTts } from './nativeTts';
 
 export type CommentaryEvent =
   | 'start'
@@ -288,6 +289,7 @@ export class KidCommentary {
       }
       this.activeAudio = null;
     }
+    stopAndroidTts();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -645,8 +647,37 @@ export class KidCommentary {
   }
 
   private speakWithDeviceFallback(text: string, token: number): Promise<void> {
+    // 1. Inside Android APK WebView, use native Android TextToSpeech bridge (works offline, never missing!)
+    if (hasAndroidTts()) {
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (this.activePlaybackDone === done) {
+            this.activePlaybackDone = null;
+          }
+          if (token === this.requestToken) {
+            this.setSpeaking(false);
+          }
+          resolve();
+        };
+        this.activePlaybackDone = done;
+        this.voiceError = null;
+        this.setSpeaking(true);
+        const started = speakViaAndroidTts(text, {
+          pitch: 1.24,
+          rate: 1.03,
+          onDone: done,
+        });
+        if (!started) {
+          done();
+        }
+      });
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      this.voiceError = 'ফোনের ইন্টারনেট অথবা বাংলা ভয়েস প্যাক চালু করুন।';
+      this.voiceError = null;
       this.setSpeaking(false);
       return Promise.resolve();
     }

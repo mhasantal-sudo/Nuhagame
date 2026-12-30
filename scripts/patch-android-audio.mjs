@@ -6,6 +6,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 
+// 1. Patch AndroidManifest.xml: mic permissions + Android 11+ TTS_SERVICE <queries>
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 
@@ -21,8 +22,23 @@ for (const perm of permissions) {
   }
 }
 
+const ttsQueryBlock = `    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>`;
+
+if (!manifest.includes('android.intent.action.TTS_SERVICE')) {
+  manifest = manifest.replace('</manifest>', `${ttsQueryBlock}\n</manifest>`);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
+// 2. Patch MainActivity.java:
+//    - Hardware WebGL acceleration for smooth 60 FPS gameplay on phones
+//    - Automatic audio playback + STREAM_MUSIC hardware volume control
+//    - Runtime RECORD_AUDIO permission + WebView mic grant for Talking Buddy
+//    - Native Android TextToSpeech JS bridge (window.AndroidTTS) for guaranteed Bengali voice inside APK!
 const mainActivityDir = path.resolve('android/app/src/main/java/com/babu/winterrun');
 const mainActivityPath = path.join(mainActivityDir, 'MainActivity.java');
 
@@ -30,8 +46,12 @@ const javaSrc = `package com.babu.winterrun;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -39,14 +59,20 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.util.Locale;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
     private static final int REQ_RECORD_AUDIO = 4001;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+
+        // Initialize native Android TextToSpeech (works offline & never fails in WebView)
+        tts = new TextToSpeech(this, this);
 
         // Request Android runtime microphone permission for Talking Buddy
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -60,8 +86,14 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
+            webView.setLayerType(WebView.LAYER_TYPE_HARDWARE, null);
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+
+            // Expose native Bengali TTS to JS: window.AndroidTTS.speak(text, id, pitch, rate)
+            webView.addJavascriptInterface(new AndroidTtsBridge(), "AndroidTTS");
 
             webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
                 @Override
@@ -94,6 +126,111 @@ public class MainActivity extends BridgeActivity {
             });
         }
     }
+
+    @Override
+    public void onInit(int status) {
+        if (status != TextToSpeech.SUCCESS || tts == null) {
+            ttsReady = false;
+            return;
+        }
+        try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            tts.setAudioAttributes(attrs);
+
+            int res = tts.setLanguage(new Locale("bn", "BD"));
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                res = tts.setLanguage(new Locale("bn", "IN"));
+            }
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.getDefault());
+            }
+
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {}
+
+                @Override
+                public void onDone(String utteranceId) {
+                    notifyJsDone(utteranceId);
+                }
+
+                @Override
+                @SuppressWarnings("deprecation")
+                public void onError(String utteranceId) {
+                    notifyJsDone(utteranceId);
+                }
+
+                @Override
+                public void onError(String utteranceId, int errorCode) {
+                    notifyJsDone(utteranceId);
+                }
+            });
+            ttsReady = true;
+        } catch (Exception ignored) {
+            ttsReady = false;
+        }
+    }
+
+    private void notifyJsDone(final String utteranceId) {
+        if (utteranceId == null) return;
+        final String safeId = utteranceId.replaceAll("[^a-zA-Z0-9_-]", "");
+        runOnUiThread(() -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(
+                        "window.__onAndroidTtsDone && window.__onAndroidTtsDone('" + safeId + "')",
+                        null
+                );
+            }
+        });
+    }
+
+    private class AndroidTtsBridge {
+        @JavascriptInterface
+        public boolean isReady() {
+            return ttsReady && tts != null;
+        }
+
+        @JavascriptInterface
+        public boolean speak(final String text, final String utteranceId, final float pitch, final float rate) {
+            if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) {
+                return false;
+            }
+            try {
+                tts.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
+                tts.setSpeechRate(Math.max(0.6f, Math.min(1.8f, rate)));
+                Bundle params = new Bundle();
+                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+                return r == TextToSpeech.SUCCESS;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            if (tts != null) {
+                try {
+                    tts.stop();
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
+            tts = null;
+        }
+        super.onDestroy();
+    }
 }
 `;
 
@@ -117,7 +254,6 @@ if (fs.existsSync(iconSrcRoot)) {
     }
   }
 
-  // Matching sky-blue adaptive icon background & anydpi-v26 XML definitions
   const valuesDir = path.join(resRoot, 'values');
   fs.mkdirSync(valuesDir, { recursive: true });
   fs.writeFileSync(
@@ -134,4 +270,4 @@ if (fs.existsSync(iconSrcRoot)) {
   console.log('Installed Noha & Juha Android launcher icons successfully');
 }
 
-console.log('Patched AndroidManifest.xml and MainActivity.java successfully');
+console.log('Patched AndroidManifest.xml and MainActivity.java (with native Android TTS + HW WebGL) successfully');

@@ -57,8 +57,8 @@ export function TalkingBuddyUI({
 
   // Position mic button cleanly clear of title lockup, portraits, and bottom arrow buttons
   const dockClass = isPlaying
-    ? 'fixed left-2.5 sm:left-4 bottom-20 sm:bottom-24 z-30 flex flex-col items-start gap-2'
-    : 'fixed right-3 sm:right-5 bottom-4 sm:bottom-6 z-30 flex flex-col items-end gap-2';
+    ? 'fixed left-2.5 sm:left-4 bottom-28 sm:bottom-24 z-30 flex flex-col items-start gap-2'
+    : 'fixed right-3 sm:right-5 bottom-[max(1.5rem,env(safe-area-inset-bottom))] sm:bottom-6 z-30 flex flex-col items-end gap-2';
 
   const bubbleAlignClass = isPlaying
     ? 'fixed top-28 sm:top-34 left-1/2 -translate-x-1/2 z-30'

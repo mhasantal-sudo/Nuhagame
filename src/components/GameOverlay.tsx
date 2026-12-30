@@ -25,9 +25,9 @@ import {
   TrophyStarIcon,
 } from './GameIcons';
 
-const HERO_PHOTO_SRC = '/assets/aistudio/IMG_20261227_194719_a88a3a17.jpg';
-const JUHA_PHOTO_SRC = '/assets/aistudio/IMG_20261216_111915_cc2a0326.jpg';
-const MOM_PHOTO_SRC = '/assets/aistudio/IMG_20261227_210133_c141a022.jpg';
+const HERO_PHOTO_SRC = '/portraits/noha.jpg';
+const JUHA_PHOTO_SRC = '/portraits/juha.jpg';
+const MOM_PHOTO_SRC = '/portraits/ammu.jpg';
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 function toBengaliNum(n: number): string {
@@ -97,8 +97,7 @@ export function GameOverlay({
                     <img
                       src={HERO_PHOTO_SRC}
                       alt="নোহার ছবি"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                      className="h-full w-full object-cover object-center"
                     />
                   </div>
                   <span className="mt-0.5 text-xs font-bold text-white hud-stroke-sm">নোহা</span>
@@ -108,8 +107,7 @@ export function GameOverlay({
                     <img
                       src={JUHA_PHOTO_SRC}
                       alt="জুহার ছবি"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
+                      className="h-full w-full object-cover object-center"
                     />
                   </div>
                   <span className="mt-0.5 text-xs font-bold text-white hud-stroke-sm">জুহা</span>
@@ -119,8 +117,7 @@ export function GameOverlay({
                     <img
                       src={MOM_PHOTO_SRC}
                       alt="আম্মু"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                      className="h-full w-full object-cover object-center"
                     />
                   </div>
                   <span className="mt-0.5 text-xs font-bold text-[#ffe899] hud-stroke-sm">আম্মু</span>
@@ -204,179 +201,196 @@ export function GameOverlay({
 
       {/* ==================== PLAYING HUD ==================== */}
       {hud.phase === 'playing' && (
-        <div className="pointer-events-none flex h-full w-full flex-col justify-between p-3 sm:p-5">
-          {/* Top row: Left Score Cluster | Right Pause + Photo Best Score */}
-          <div className="flex items-start justify-between gap-2">
-            {/* Top-left Score, Coins & Stockings (matches reference screenshots!) */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <TrophyStarIcon className="h-8 w-8 sm:h-10 sm:w-10 shrink-0" />
-                <span
-                  data-testid="hud-score"
-                  className="font-game-num text-2xl sm:text-4xl font-bold tracking-wide text-white hud-stroke leading-none"
-                >
-                  {formatScore(hud.score)}
-                </span>
-                <span
-                  className={`font-game-num text-xl sm:text-3xl font-bold -rotate-6 leading-none ml-0.5 ${
-                    hud.x2Remaining > 0
-                      ? 'text-[#66ff7a] hud-stroke'
-                      : 'text-[#ffde3b] hud-stroke-gold'
+        <div className="pointer-events-none flex h-full w-full flex-col justify-between px-3 pb-[max(2.6rem,env(safe-area-inset-bottom))] pt-[max(2.2rem,env(safe-area-inset-top))] sm:p-5">
+          {/* Top HUD container (clean flex stack on phones so NOTHING overlaps!) */}
+          <div className="flex flex-col gap-1.5 w-full">
+            {/* Row 1: Score + Lives (left) | Controls + Mini Twin Avatar (right) */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1 sm:gap-2">
+                  <TrophyStarIcon className="h-7 w-7 sm:h-10 sm:w-10 shrink-0" />
+                  <span
+                    data-testid="hud-score"
+                    className="font-game-num text-xl sm:text-4xl font-bold tracking-wide text-white hud-stroke leading-none"
+                  >
+                    {formatScore(hud.score)}
+                  </span>
+                  <span
+                    className={`font-game-num text-base sm:text-3xl font-bold -rotate-6 leading-none ml-0.5 ${
+                      hud.x2Remaining > 0
+                        ? 'text-[#66ff7a] hud-stroke'
+                        : 'text-[#ffde3b] hud-stroke-gold'
+                    }`}
+                  >
+                    x{hud.effectiveMultiplier}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5 pl-0.5">
+                  <div className="flex items-center gap-1">
+                    <CrownCoinIcon className="h-5 w-5 sm:h-7 sm:w-7 shrink-0" />
+                    <span
+                      data-testid="hud-coins"
+                      className="font-game-num text-base sm:text-2xl font-bold text-white hud-stroke-sm leading-none"
+                    >
+                      {hud.coins}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <StockingIcon className="h-5 w-5 sm:h-7 sm:w-7 shrink-0" />
+                    <span className="font-game-num text-sm sm:text-xl font-bold text-[#ffec8a] hud-stroke-sm leading-none">
+                      {hud.stockings}/{hud.stockingTarget}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Mother mini badge + 3 rosy life hearts */}
+                <div className="flex items-center gap-1 pl-0.5">
+                  <div className="h-7 w-7 sm:h-8 sm:w-8 overflow-hidden rounded-full border-2 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_2px_0_#102a56]">
+                    <img
+                      src={MOM_PHOTO_SRC}
+                      alt="আম্মু"
+                      className="h-full w-full object-cover object-center"
+                    />
+                  </div>
+                  <div className="flex items-center gap-0.5 sm:gap-1" aria-label={`সুযোগ বাকি ${hud.lives}`}>
+                    {Array.from({ length: hud.maxLives }).map((_, i) => (
+                      <Heart
+                        key={i}
+                        className={`h-5 w-5 sm:h-7 sm:w-7 drop-shadow-[0_2px_0_rgba(16,42,86,0.85)] transition-transform ${
+                          i < hud.lives
+                            ? 'fill-[#ff4f7a] text-[#fff0f4] scale-100'
+                            : 'fill-[#283c63]/65 text-[#95b1d6]/70 scale-90'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop-only centered green highway signboard */}
+              <div
+                data-testid="hud-place"
+                className="hidden sm:flex flex-col items-center pointer-events-none"
+              >
+                <div
+                  className={`flex items-center gap-2 rounded-2xl border-3 px-6 py-2 shadow-[0_5px_0_#073524] whitespace-nowrap ${
+                    hud.isNanaBari
+                      ? 'border-[#ffe252] bg-[#0b7346]/96'
+                      : 'border-white bg-[#0d6e4a]/95'
                   }`}
                 >
-                  x{hud.effectiveMultiplier}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 pl-1">
-                <CrownCoinIcon className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" />
-                <span
-                  data-testid="hud-coins"
-                  className="font-game-num text-lg sm:text-2xl font-bold text-white hud-stroke-sm leading-none"
-                >
-                  {hud.coins}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 pl-1">
-                <StockingIcon className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" />
-                <span className="font-game-num text-base sm:text-xl font-bold text-[#ffec8a] hud-stroke-sm leading-none">
-                  {hud.stockings}/{hud.stockingTarget}
-                </span>
-              </div>
-
-              {/* Mother mini badge + 3 rosy life hearts */}
-              <div className="mt-0.5 flex items-center gap-1.5 pl-0.5">
-                <div className="h-8 w-8 overflow-hidden rounded-full border-2 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_2px_0_#102a56]">
-                  <img
-                    src={MOM_PHOTO_SRC}
-                    alt="আম্মু"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
-                  />
+                  <MapPin className="h-7 w-7 shrink-0 text-[#ffde4d]" />
+                  <span className="text-3xl font-extrabold tracking-wide text-white leading-none drop-shadow-[0_2px_0_rgba(0,0,0,0.4)]">
+                    {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+                  </span>
+                  {hud.isNanaBari && (
+                    <span className="ml-1 flex items-center gap-0.5 rounded-lg bg-[#d92d4f] px-2 py-0.5 text-sm font-bold text-[#fff4c2]">
+                      <Star className="h-3.5 w-3.5 fill-current" />
+                      নানাবাড়ি
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-1" aria-label={`সুযোগ বাকি ${hud.lives}`}>
-                  {Array.from({ length: hud.maxLives }).map((_, i) => (
-                    <Heart
-                      key={i}
-                      className={`h-6 w-6 sm:h-7 sm:w-7 drop-shadow-[0_2px_0_rgba(16,42,86,0.85)] transition-transform ${
-                        i < hud.lives
-                          ? 'fill-[#ff4f7a] text-[#fff0f4] scale-100'
-                          : 'fill-[#283c63]/65 text-[#95b1d6]/70 scale-90'
-                      }`}
-                    />
-                  ))}
+              </div>
+
+              {/* Top-right Controls + Real Child Portrait & Best Score */}
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={hud.muted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onMuteToggle();
+                    }}
+                    className="pointer-events-auto flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
+                  >
+                    {hud.muted ? <VolumeX className="h-4 w-4 sm:h-5 sm:w-5" /> : <Volume2 className="h-4 w-4 sm:h-5 sm:w-5" />}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="বিরতি"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onPauseToggle();
+                    }}
+                    className="pointer-events-auto flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
+                  >
+                    <Pause className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
+                  </button>
+                </div>
+
+                {/* Noha & Juha twin portrait card + Best score */}
+                <div className="flex flex-col items-center">
+                  <div className="flex items-center -space-x-2">
+                    <div className="h-9 w-9 sm:h-13 sm:w-13 overflow-hidden rounded-xl border-2 sm:border-3 border-[#fff3d6] bg-[#e84a84] shadow-[0_3px_0_#102a56]">
+                      <img
+                        src={HERO_PHOTO_SRC}
+                        alt="নোহা"
+                        className="h-full w-full object-cover object-center"
+                      />
+                    </div>
+                    <div className="h-8 w-8 sm:h-12 sm:w-12 overflow-hidden rounded-xl border-2 sm:border-3 border-[#ffe6ed] bg-[#df9fa3] shadow-[0_3px_0_#102a56]">
+                      <img
+                        src={JUHA_PHOTO_SRC}
+                        alt="জুহা"
+                        className="h-full w-full object-cover object-center"
+                      />
+                    </div>
+                  </div>
+                  <span className="font-game-num mt-0.5 text-xs sm:text-base font-bold text-[#ffec80] hud-stroke-sm leading-none">
+                    {hud.bestScore}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Top-center GIANT Bangladesh highway green signboard (exact viewport center!) */}
-            <div
-              data-testid="hud-place"
-              className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none"
-            >
+            {/* Mobile-only clean centered highway signboard below Row 1 (zero overlap!) */}
+            <div className="flex sm:hidden justify-center w-full pointer-events-none">
               <div
-                className={`flex items-center gap-2 rounded-2xl border-3 px-4 sm:px-6 py-1.5 sm:py-2 shadow-[0_5px_0_#073524] whitespace-nowrap ${
+                className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1 shadow-[0_3px_0_#073524] whitespace-nowrap ${
                   hud.isNanaBari
-                    ? 'border-[#ffe252] bg-[#0b7346]/96'
+                    ? 'border-[#ffe252] bg-[#0b7346]/95'
                     : 'border-white bg-[#0d6e4a]/95'
                 }`}
               >
-                <MapPin className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-[#ffde4d]" />
-                <span className="text-lg sm:text-3xl font-extrabold tracking-wide text-white leading-none drop-shadow-[0_2px_0_rgba(0,0,0,0.4)]">
+                <MapPin className="h-4 w-4 shrink-0 text-[#ffde4d]" />
+                <span className="text-sm font-extrabold tracking-wide text-white leading-none">
                   {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
                 </span>
                 {hud.isNanaBari && (
-                  <span className="ml-1 flex items-center gap-0.5 rounded-lg bg-[#d92d4f] px-2 py-0.5 text-xs sm:text-sm font-bold text-[#fff4c2]">
-                    <Star className="h-3.5 w-3.5 fill-current" />
+                  <span className="ml-0.5 flex items-center gap-0.5 rounded bg-[#d92d4f] px-1.5 py-0.5 text-[10px] font-bold text-[#fff4c2]">
+                    <Star className="h-2.5 w-2.5 fill-current" />
                     নানাবাড়ি
                   </span>
                 )}
               </div>
-              {hud.commentaryText && (
+            </div>
+
+            {/* Live Bengali commentary pill cleanly below top bar (never overlaps avatars!) */}
+            {hud.commentaryText && (
+              <div className="flex justify-center w-full pointer-events-none">
                 <div
                   data-testid="hud-commentary"
-                  className="mt-1.5 flex max-w-[90vw] sm:max-w-lg items-center gap-1.5 rounded-xl border-2 border-[#ffe27a] bg-[#163a70]/92 px-3 py-1 text-xs sm:text-sm font-bold text-[#fff7d6] shadow-[0_3px_0_rgba(10,25,52,0.65)]"
+                  className="flex max-w-[94vw] sm:max-w-lg items-center gap-1.5 rounded-xl border-2 border-[#ffe27a] bg-[#163a70]/92 px-3 py-1 text-xs sm:text-sm font-bold text-[#fff7d6] shadow-[0_3px_0_rgba(10,25,52,0.65)]"
                 >
-                  <Volume2 className="h-4 w-4 shrink-0 text-[#ffd84d]" />
+                  <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[#ffd84d]" />
                   <span className="truncate">{hud.commentaryText}</span>
                 </div>
-              )}
-              {hud.commentaryError && !hud.muted && (
-                <div
-                  data-testid="hud-voice-error"
-                  className="mt-1 max-w-[90vw] sm:max-w-md rounded-lg bg-[#78490b]/90 border border-[#ffe27a]/60 px-2.5 py-0.5 text-[11px] font-bold text-[#fff4c2]"
-                >
-                  {hud.commentaryError}
-                </div>
-              )}
-            </div>
-
-            {/* Top-right Controls + Real Child Portrait & Best Score */}
-            <div className="flex flex-col items-end gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={hud.muted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onMuteToggle();
-                  }}
-                  className="pointer-events-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
-                >
-                  {hud.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label="বিরতি"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onPauseToggle();
-                  }}
-                  className="pointer-events-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border-2 border-[#7acaff] bg-[#1e80e8] text-white game-btn-shadow cursor-pointer"
-                >
-                  <Pause className="h-5 w-5 fill-current" />
-                </button>
               </div>
+            )}
 
-              {/* Noha & Juha twin portrait card + Best score */}
-              <div className="flex flex-col items-center">
-                <span className="text-[11px] sm:text-xs font-bold text-white hud-stroke-sm leading-tight">
-                  নোহা · জুহা
-                </span>
-                <div className="mt-0.5 flex items-center -space-x-2">
-                  <div className="h-11 w-11 sm:h-13 sm:w-13 overflow-hidden rounded-xl border-3 border-[#fff3d6] bg-[#e84a84] shadow-[0_3px_0_#102a56]">
-                    <img
-                      src={HERO_PHOTO_SRC}
-                      alt="নোহা"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
-                    />
-                  </div>
-                  <div className="h-10 w-10 sm:h-12 sm:w-12 overflow-hidden rounded-xl border-3 border-[#ffe6ed] bg-[#df9fa3] shadow-[0_3px_0_#102a56]">
-                    <img
-                      src={JUHA_PHOTO_SRC}
-                      alt="জুহা"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
-                    />
-                  </div>
+            {/* Brief alert toast cleanly in flow below commentary */}
+            {hud.toastText && (
+              <div className="flex justify-center w-full pointer-events-none">
+                <div className="rounded-xl border-2 border-[#ffe27a] bg-[#e84a84]/94 px-3.5 py-0.5 text-xs sm:text-base font-bold text-white shadow-[0_3px_0_rgba(12,35,70,0.55)] whitespace-nowrap">
+                  {hud.toastText}
                 </div>
-                <span className="font-game-num mt-0.5 text-sm sm:text-base font-bold text-[#ffec80] hud-stroke-sm leading-none">
-                  {hud.bestScore}
-                </span>
               </div>
-            </div>
+            )}
           </div>
-
-          {/* Brief alert toast below commentary (clear of track sightline!) */}
-          {hud.toastText && (
-            <div className="fixed top-24 sm:top-28 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#ffe27a] bg-[#e84a84]/94 px-4 py-1 text-sm sm:text-base font-bold text-white shadow-[0_4px_0_rgba(12,35,70,0.55)] whitespace-nowrap">
-              {hud.toastText}
-            </div>
-          )}
 
           {/* Bottom row: Power-ups | Big kid-friendly touch arrows | Hoverboard */}
           <div className="flex items-end justify-between gap-2 pb-1">
@@ -525,24 +539,21 @@ export function GameOverlay({
                 <img
                   src={HERO_PHOTO_SRC}
                   alt="নোহার ছবি"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
               <div className="h-17 w-17 overflow-hidden rounded-full border-4 border-[#ffe6ed] bg-[#df9fa3] shadow-[0_5px_0_#102a56]">
                 <img
                   src={JUHA_PHOTO_SRC}
                   alt="জুহার ছবি"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
               <div className="h-15 w-15 overflow-hidden rounded-full border-4 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_5px_0_#102a56]">
                 <img
                   src={MOM_PHOTO_SRC}
                   alt="আম্মু"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
             </div>

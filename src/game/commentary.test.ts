@@ -218,3 +218,45 @@ test('autoplay-blocked WAV buffers and plays immediately on unlockAndFlush()', a
     env.restore();
   }
 });
+
+test('native window.AndroidTTS bridge speaks Bengali commentary inside APK even without speechSynthesis', async () => {
+  const env = setupMockEnv({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      body: { audio: null, mimeType: null, quotaLimited: true },
+    }),
+  });
+  const spokenNative: string[] = [];
+  const win = (globalThis as Record<string, unknown>).window as Record<string, unknown>;
+  delete win.speechSynthesis;
+  win.AndroidTTS = {
+    isReady: () => true,
+    speak: (text: string, id: string) => {
+      spokenNative.push(text);
+      setTimeout(() => {
+        const cb = win.__onAndroidTtsDone as ((uttId: string) => void) | undefined;
+        cb?.(id);
+      }, 5);
+      return true;
+    },
+    stop: () => {},
+  };
+
+  const c = new KidCommentary(undefined, {
+    playWavBase64: async () => false,
+    stopWav: () => {},
+  });
+
+  try {
+    const line = c.say('start', { force: true });
+    assert.ok(line);
+    await wait(40);
+    assert.equal(spokenNative.length, 1);
+    assert.equal(spokenNative[0], line);
+    assert.equal(c.getVoiceError(), null);
+  } finally {
+    c.dispose();
+    env.restore();
+  }
+});

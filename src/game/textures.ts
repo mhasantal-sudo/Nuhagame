@@ -460,24 +460,24 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   };
 
   const babyFace = makePhotoFaceTexture(
-    '/assets/aistudio/IMG_20261227_194719_a88a3a17.jpg',
-    0.53,
-    0.34,
-    0.46,
+    '/portraits/noha.jpg',
+    0.5,
+    0.5,
+    1.0,
     '#f4d0b2'
   );
   const juhaFace = makePhotoFaceTexture(
-    '/assets/aistudio/IMG_20261216_111915_cc2a0326.jpg',
-    0.47,
-    0.25,
-    0.44,
+    '/portraits/juha.jpg',
+    0.5,
+    0.5,
+    1.0,
     '#f2cbb0'
   );
   const momFace = makePhotoFaceTexture(
-    '/assets/aistudio/IMG_20261227_210133_c141a022.jpg',
+    '/portraits/ammu.jpg',
     0.5,
-    0.34,
-    0.62,
+    0.5,
+    1.0,
     '#f0c9ab'
   );
 

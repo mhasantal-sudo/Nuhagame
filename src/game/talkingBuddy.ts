@@ -10,6 +10,7 @@
  */
 
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from './apiBase';
+import { hasAndroidTts, speakViaAndroidTts, stopAndroidTts } from './nativeTts';
 import type { GroundKind } from './types';
 
 export type BuddyStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
@@ -502,13 +503,20 @@ export class TalkingBuddyController {
     context: BuddyGameContext
   ): Promise<void> {
     if (isCapacitorNative() && !getApiBaseUrl()) {
-      this.onAudioFocusChange(false);
+      const offlineReplies = [
+        'হাহাহা! দারুণ বলেছো নোহা! চলো জুহাকে নিয়ে নানাবাড়ি দৌড়াই!',
+        'ওয়াও বাবু! আম্মু কিন্তু পেছনে আসছে, জোরে লাফ দাও!',
+        'মজা! বেতাগী, ঝোপখালী, মোল্লাবাড়ি— ছুটছে দুই বোন!',
+      ];
+      const reply = offlineReplies[Math.floor(Math.random() * offlineReplies.length)];
       this.emit({
-        handsFree: false,
-        status: 'error',
-        panelOpen: true,
-        error: 'APK-তে টকিং বন্ধু চালাতে GitHub-এ API_BASE_URL সেট করে আবার APK বানান।',
+        status: 'speaking',
+        heard: payload.text || 'হ্যালো বন্ধু!',
+        reply,
+        mood: 'happy',
+        error: null,
       });
+      this.speakFallbackReply(reply);
       return;
     }
 
@@ -582,6 +590,16 @@ export class TalkingBuddyController {
   }
 
   private speakFallbackReply(text: string): void {
+    // Prefer native Android TextToSpeech inside Capacitor APK WebView
+    if (hasAndroidTts()) {
+      const started = speakViaAndroidTts(text, {
+        pitch: this.state.funnyMode ? 1.42 : 1.18,
+        rate: this.state.funnyMode ? 1.1 : 1.02,
+        onDone: () => this.scheduleAutoResumeListen(),
+      });
+      if (started) return;
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       this.scheduleAutoResumeListen();
       return;
@@ -650,6 +668,7 @@ export class TalkingBuddyController {
   }
 
   private stopAudioPlayback(): void {
+    stopAndroidTts();
     this.audioPlayer?.stopWav();
     if (this.activeAudio) {
       try {

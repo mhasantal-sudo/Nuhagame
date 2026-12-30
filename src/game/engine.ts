@@ -97,9 +97,17 @@ function isSoftwareGlContext(gl: WebGLRenderingContext | WebGL2RenderingContext 
   }
 }
 
-function createSafeRenderer(): THREE.WebGLRenderer {
+function isMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    Math.min(window.innerWidth, window.innerHeight) < 700
+  );
+}
+
+function createSafeRenderer(mobile: boolean): THREE.WebGLRenderer {
   return new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !mobile,
     powerPreference: 'default',
     failIfMajorPerformanceCaveat: false,
   });
@@ -111,6 +119,7 @@ export class WinterRunnerEngine {
   private audio = new GameAudio();
 
   private isSoftwareGl: boolean;
+  private isMobile: boolean;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -216,15 +225,25 @@ export class WinterRunnerEngine {
     this.onHudUpdate = onHudUpdate;
     this.progress = loadSavedProgress(typeof window !== 'undefined' ? window.localStorage : null);
 
-    this.renderer = createSafeRenderer();
+    this.isMobile = isMobileDevice();
+    this.renderer = createSafeRenderer(this.isMobile);
     this.isSoftwareGl = isSoftwareGlContext(this.renderer.getContext());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = this.isMobile ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
-    // Cap DPR at 2.0 to prevent VRAM exhaustion & context loss on high-DPI phones/tablets
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Cap DPR strongly on phones (<= 1.25) and desktop (<= 2.0) to eliminate lag/hanging & VRAM spikes
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl
+        ? 1
+        : this.isMobile
+          ? Math.min(window.devicePixelRatio || 1, 1.25)
+          : Math.min(window.devicePixelRatio || 1, 2)
+    );
+    // Disable expensive real-time shadow pass on mobile GPUs (characters already have soft contact shadows!)
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isMobile;
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
 
     const width = Math.max(1, container.clientWidth || window.innerWidth);
     const height = Math.max(1, container.clientHeight || window.innerHeight);
@@ -245,26 +264,27 @@ export class WinterRunnerEngine {
     this.scene.background = new THREE.Color(0x68bcf7);
     this.scene.fog = new THREE.Fog(0xcfe9e0, 42, 148);
 
-    // Balanced reflection environment (keep render target ref for clean disposal)
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.34;
-    pmrem.dispose();
+    // Skip heavy RoomEnvironment PBR pass on phones for silky-smooth frame rates
+    if (!this.isMobile) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.34;
+      pmrem.dispose();
+    }
 
     this.camera = new THREE.PerspectiveCamera(56, width / height, 0.2, 220);
     this.camera.position.set(0.55, 1.95, 4.35);
     this.camera.lookAt(0, 1.18, -0.3);
 
     // Warm tropical sun + bright sky / lush green ground bounce light
-    const hemi = new THREE.HemisphereLight(0xc8ebff, 0x4d7340, 0.82);
+    const hemi = new THREE.HemisphereLight(0xc8ebff, 0x4d7340, this.isMobile ? 1.15 : 0.82);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff3d6, 1.52);
+    const sun = new THREE.DirectionalLight(0xfff3d6, this.isMobile ? 1.38 : 1.52);
     sun.position.set(16, 28, 18);
-    if (!this.isSoftwareGl) {
+    if (!this.isSoftwareGl && !this.isMobile) {
       sun.castShadow = true;
-      // 1024x1024 keeps crisp soft shadows while cutting GPU memory by 4x on phones & WebViews
       sun.shadow.mapSize.set(1024, 1024);
       sun.shadow.camera.left = -22;
       sun.shadow.camera.right = 22;
@@ -281,8 +301,9 @@ export class WinterRunnerEngine {
     rim.position.set(-14, 10, -20);
     this.scene.add(rim);
 
-    // HD Procedural textures (max anisotropy for sharp road lanes & dirt road ruts!)
-    this.textures = createGameTextures(this.renderer.capabilities.getMaxAnisotropy());
+    // Lightweight anisotropy on mobile GPUs (2x vs 16x on desktop) for sharp fast road rendering
+    const maxAniso = this.isMobile ? 2 : this.renderer.capabilities.getMaxAnisotropy();
+    this.textures = createGameTextures(maxAniso);
 
     // Warm sunny tropical sky backdrop dome
     const skyBackdrop = new THREE.Mesh(
@@ -1681,7 +1702,8 @@ export class WinterRunnerEngine {
 
   private emitHud(force: boolean): void {
     const now = performance.now();
-    if (!force && now - this.lastHudEmit < 90) return;
+    const minInterval = this.isMobile ? 130 : 90;
+    if (!force && now - this.lastHudEmit < minInterval) return;
     this.lastHudEmit = now;
 
     const place = getPlaceForDistance(this.worldScrollZ);
