@@ -88,10 +88,34 @@ export function formatScore(score: number): string {
   return String(n).padStart(6, '0');
 }
 
-export function getPlaceForDistance(distance: number): { index: number; name: string } {
+export const NANA_BARI_INDICES: ReadonlySet<number> = new Set([4, 5, 7]); // ঝোপখালী, বেতাগী, মোল্লাবাড়ি
+
+export function isNanaBariPlace(placeIndex: number): boolean {
+  const safe = ((Math.floor(placeIndex) % PLACES.length) + PLACES.length) % PLACES.length;
+  return NANA_BARI_INDICES.has(safe);
+}
+
+export function getPlaceForDistance(distance: number): { index: number; name: string; isNanaBari: boolean } {
   const safeDist = Math.max(0, Math.floor(distance));
   const index = Math.floor(safeDist / LOCATION_DISTANCE) % PLACES.length;
-  return { index, name: PLACES[index] };
+  return { index, name: PLACES[index], isNanaBari: isNanaBariPlace(index) };
+}
+
+export function getNextPlace(placeIndex: number): { index: number; name: string; isNanaBari: boolean } {
+  const next = (((Math.floor(placeIndex) + 1) % PLACES.length) + PLACES.length) % PLACES.length;
+  return { index: next, name: PLACES[next], isNanaBari: isNanaBariPlace(next) };
+}
+
+/**
+ * Returns gentle undulating height offset for bumpy village roads (উঁচু নিচু রাস্তা).
+ * Always evaluates to 0 at t=0 and t=1 so adjacent chunks stitch cleanly with zero seams.
+ */
+export function computeRoadBumpOffset(ground: 'highway' | 'dirt' | 'river', tAlongChunk: number): number {
+  if (ground !== 'dirt') return 0;
+  const t = Math.max(0, Math.min(1, tAlongChunk));
+  const envelope = Math.sin(t * Math.PI);
+  const wave = Math.sin(t * Math.PI * 3);
+  return envelope * (0.28 + 0.14 * wave);
 }
 
 export function getRampSurfaceY(obs: ObstacleEntity, playerZ: number): number {
@@ -113,7 +137,23 @@ export function evaluateObstacleCollision(
   player: PlayerCollisionState,
   obs: ObstacleEntity
 ): CollisionResult {
-  if (obs.dismissed || obs.kind === 'ice_floe') {
+  if (obs.dismissed) {
+    return { type: 'none', surfaceY: 0 };
+  }
+
+  if (obs.kind === 'ice_floe') {
+    const pHalfW = PLAYER_HALF_WIDTH;
+    const pHalfD = PLAYER_HALF_DEPTH;
+    const obsHalfW = obs.width * 0.5;
+    const obsHalfD = obs.length * 0.5;
+    const obsCenterX = LANE_X[obs.lane];
+    const overlapX = Math.min(player.x + pHalfW, obsCenterX + obsHalfW) -
+                     Math.max(player.x - pHalfW, obsCenterX - obsHalfW);
+    const overlapZ = Math.min(player.z + pHalfD, obs.z + obsHalfD) -
+                     Math.max(player.z - pHalfD, obs.z - obsHalfD);
+    if (overlapX > 0.08 && overlapZ > 0.08 && player.y >= -0.25) {
+      return { type: 'top', surfaceY: obs.height, obstacleId: obs.id };
+    }
     return { type: 'none', surfaceY: 0 };
   }
 
@@ -286,190 +326,132 @@ export function saveProgress(
 }
 
 /**
- * Generates curated, fair, and exciting track chunks modeled directly after the
- * winter holiday railway screenshots:
- * - Warm starter lane with gleaming coin lines
- * - Red/green holiday trams & grey freight boxcars
- * - Climbable snowy ramp trains with rooftop coin trails
- * - Low & high winter barricades
- * - Bright icy blue canal sections with floating ice floes!
+ * Generates curated, child-friendly road chunks modeling the real journey from
+ * Barishal to Betagi and Mollabari:
+ * - Paved highway with colorful Bangladeshi buses, cars, and CNGs
+ * - Rural broken village dirt road (কাঁচা রাস্তা) with mud potholes to jump over & bamboo arches
+ * - Wide southern Bengal river crossings (নদী) with floating wooden country boats (নৌকা)!
  */
 export function pickTrackPattern(
   chunkIndex: number,
   random: () => number = Math.random
 ): TrackPattern {
-  // Always keep the opening 2 chunks generous, scenic, and safe on center lane
+  // Chunk 0: Scenic Barishal paved highway welcome
   if (chunkIndex === 0) {
     return {
-      id: 'opening_welcome',
+      id: 'barishal_highway_welcome',
       length: 34,
-      ground: 'track',
+      ground: 'highway',
       obstacles: [
-        { kind: 'train_holiday', lane: 0, zOffset: 24, length: 13 },
-        { kind: 'low_barrier', lane: 2, zOffset: 22, length: 0.9 },
+        { kind: 'train_holiday', lane: 0, zOffset: 24, length: 12 },
+        { kind: 'low_barrier', lane: 2, zOffset: 20, length: 1.0 },
       ],
       pickups: [
-        ...buildCoinArc(1, 8, 7, 2.4, 1.0, 0),
-        ...buildCoinArc(2, 16, 5, 2.2, 1.0, 1.7),
+        ...buildCoinArc(1, 7, 7, 2.5, 1.0, 0),
+        ...buildCoinArc(2, 15, 5, 2.3, 1.0, 1.9),
       ],
     };
   }
 
+  // Chunk 1: Village dirt road (কাঁচা রাস্তা) with small broken potholes to jump over!
   if (chunkIndex === 1) {
     return {
-      id: 'opening_ramp',
+      id: 'rural_dirt_road',
       length: 36,
-      ground: 'track',
+      ground: 'dirt',
       obstacles: [
-        { kind: 'train_ramp', lane: 1, zOffset: 20, length: 15, hasRamp: true },
-        { kind: 'train_boxcar', lane: 2, zOffset: 25, length: 12 },
+        { kind: 'low_barrier', lane: 1, zOffset: 14, length: 1.2 },
+        { kind: 'low_barrier', lane: 0, zOffset: 24, length: 1.2 },
+        { kind: 'high_barrier', lane: 2, zOffset: 22, length: 0.9 },
       ],
       pickups: [
-        ...buildCoinArc(1, 13, 6, 2.5, 3.6, 0.3),
-        { kind: 'stocking', lane: 1, zOffset: 28, y: 3.9 },
-        ...buildCoinArc(0, 10, 6, 2.5, 1.0, 0),
+        ...buildCoinArc(1, 10, 5, 2.2, 1.0, 2.2),
+        { kind: 'stocking', lane: 1, zOffset: 29, y: 1.3 },
+        ...buildCoinArc(2, 19, 4, 2.2, 0.7, 0),
       ],
     };
   }
 
-  // Every 5th chunk can be an icy blue winter canal section (screenshot 1)
-  if (chunkIndex % 5 === 3) {
-    const trainLane: LaneIndex = random() < 0.5 ? 1 : 2;
-    const coinLane: LaneIndex = trainLane === 1 ? 0 : 1;
+  // Chunk 2 & every 3rd chunk: Wide river crossing with wooden Bangladeshi boats (নৌকা)!
+  if (chunkIndex % 3 === 2) {
     return {
-      id: 'icy_canal_floes',
-      length: 38,
-      ground: 'canal',
+      id: 'river_boat_crossing',
+      length: 40,
+      ground: 'river',
       obstacles: [
-        { kind: 'ice_floe', lane: 0, zOffset: 11, length: 5.5 },
-        { kind: 'ice_floe', lane: 1, zOffset: 17, length: 5.5 },
-        { kind: 'ice_floe', lane: 2, zOffset: 14, length: 5.5 },
-        { kind: 'ice_floe', lane: 0, zOffset: 26, length: 5.5 },
-        { kind: 'train_boxcar', lane: trainLane, zOffset: 30, length: 12 },
+        { kind: 'ice_floe', lane: 1, zOffset: 10, length: 7.5 },
+        { kind: 'ice_floe', lane: 0, zOffset: 14, length: 7.5 },
+        { kind: 'ice_floe', lane: 2, zOffset: 14, length: 7.5 },
+        { kind: 'ice_floe', lane: 1, zOffset: 22, length: 7.5 },
+        { kind: 'ice_floe', lane: 0, zOffset: 29, length: 7.5 },
+        { kind: 'ice_floe', lane: 2, zOffset: 29, length: 7.5 },
+        { kind: 'ice_floe', lane: 1, zOffset: 33, length: 7.0 },
       ],
       pickups: [
-        ...buildCoinArc(coinLane, 7, 7, 2.8, 1.15, 0.6),
-        { kind: 'power_board', lane: coinLane, zOffset: 29, y: 1.3 },
+        ...buildCoinArc(1, 7, 8, 3.0, 1.4, 1.1),
+        { kind: 'power_board', lane: 1, zOffset: 24, y: 1.75 },
       ],
     };
   }
 
-  const difficulty = Math.min(1, chunkIndex / 28);
-  const movingSpeed = 2.8 + difficulty * 3.5;
+  const difficulty = Math.min(1, chunkIndex / 30);
+  const movingSpeed = 2.6 + difficulty * 3.2;
   const roll = random();
 
-  if (roll < 0.18) {
+  // Rural broken dirt road with mud ditches & village bamboo arch
+  if (roll < 0.34) {
     return {
-      id: 'holiday_weave',
+      id: 'dirt_village_weave',
       length: 38,
-      ground: 'track',
+      ground: 'dirt',
       obstacles: [
-        { kind: 'train_holiday', lane: 0, zOffset: 16, length: 12 },
-        { kind: 'train_boxcar', lane: 2, zOffset: 18, length: 12 },
-        { kind: 'low_barrier', lane: 1, zOffset: 14, length: 0.9 },
-        { kind: 'high_barrier', lane: 1, zOffset: 28, length: 0.9 },
+        { kind: 'low_barrier', lane: 0, zOffset: 13, length: 1.2 },
+        { kind: 'low_barrier', lane: 1, zOffset: 19, length: 1.2 },
+        { kind: 'high_barrier', lane: 1, zOffset: 30, length: 0.9 },
+        { kind: 'train_boxcar', lane: 2, zOffset: 22, length: 8 },
       ],
       pickups: [
-        ...buildCoinArc(1, 10, 5, 2.1, 1.0, 2.1),
-        ...buildCoinArc(1, 25, 4, 2.2, 0.6, 0),
-        { kind: 'stocking', lane: 1, zOffset: 34, y: 1.25 },
+        ...buildCoinArc(1, 15, 5, 2.1, 1.0, 2.2),
+        ...buildCoinArc(1, 27, 4, 2.2, 0.7, 0),
+        { kind: 'stocking', lane: 0, zOffset: 27, y: 1.3 },
       ],
     };
   }
 
-  if (roll < 0.36) {
-    const rampLane: LaneIndex = random() < 0.5 ? 0 : 2;
-    const midLane: LaneIndex = 1;
-    const oppLane: LaneIndex = rampLane === 0 ? 2 : 0;
+  // Highway with colorful passenger buses & approaching private cars
+  if (roll < 0.68) {
+    const busLane: LaneIndex = random() < 0.5 ? 0 : 2;
+    const carLane: LaneIndex = busLane === 0 ? 2 : 0;
     return {
-      id: 'ramp_rooftop_run',
+      id: 'highway_bus_traffic',
       length: 40,
-      ground: 'track',
+      ground: 'highway',
       obstacles: [
-        { kind: 'train_ramp', lane: rampLane, zOffset: 17, length: 15, hasRamp: true },
-        { kind: 'train_holiday', lane: midLane, zOffset: 23, length: 12, speed: movingSpeed * 0.65 },
-        { kind: 'train_holiday', lane: oppLane, zOffset: 15, length: 12 },
+        { kind: 'train_holiday', lane: busLane, zOffset: 18, length: 12, speed: movingSpeed * 0.6 },
+        { kind: 'train_boxcar', lane: carLane, zOffset: 28, length: 8.5, speed: movingSpeed * 0.8 },
+        { kind: 'low_barrier', lane: 1, zOffset: 16, length: 1.0 },
       ],
       pickups: [
-        ...buildCoinArc(rampLane, 11, 7, 2.3, 3.6, 0.4),
-        { kind: random() < 0.5 ? 'power_x2' : 'power_magnet', lane: rampLane, zOffset: 29, y: 3.9 },
-        ...buildCoinArc(oppLane, 27, 4, 2.2, 1.0, 0),
+        ...buildCoinArc(1, 12, 6, 2.2, 1.0, 2.1),
+        { kind: random() < 0.5 ? 'power_x2' : 'power_magnet', lane: 1, zOffset: 30, y: 1.45 },
       ],
     };
   }
 
-  if (roll < 0.54) {
-    return {
-      id: 'double_barriers',
-      length: 34,
-      ground: 'track',
-      obstacles: [
-        { kind: 'low_barrier', lane: 0, zOffset: 11, length: 0.9 },
-        { kind: 'high_barrier', lane: 1, zOffset: 11, length: 0.9 },
-        { kind: 'low_barrier', lane: 2, zOffset: 11, length: 0.9 },
-        { kind: 'train_boxcar', lane: 0, zOffset: 26, length: 12, speed: movingSpeed * 0.5 },
-        { kind: 'train_holiday', lane: 2, zOffset: 26, length: 12 },
-      ],
-      pickups: [
-        ...buildCoinArc(1, 16, 6, 2.2, 1.0, 0),
-        { kind: 'stocking', lane: 1, zOffset: 30, y: 1.25 },
-      ],
-    };
-  }
-
-  if (roll < 0.72) {
-    const fastLane: LaneIndex = (Math.floor(random() * 3) as LaneIndex);
-    const safeLane: LaneIndex = ((fastLane + 1) % 3) as LaneIndex;
-    const thirdLane: LaneIndex = ((fastLane + 2) % 3) as LaneIndex;
-    return {
-      id: 'oncoming_express',
-      length: 42,
-      ground: 'track',
-      obstacles: [
-        { kind: 'train_boxcar', lane: fastLane, zOffset: 32, length: 12, speed: movingSpeed },
-        { kind: 'train_holiday', lane: thirdLane, zOffset: 20, length: 13 },
-        { kind: 'low_barrier', lane: safeLane, zOffset: 16, length: 0.9 },
-      ],
-      pickups: [
-        ...buildCoinArc(safeLane, 10, 8, 2.4, 1.0, 1.8),
-        { kind: random() < 0.45 ? 'power_board' : 'stocking', lane: safeLane, zOffset: 32, y: 1.3 },
-      ],
-    };
-  }
-
-  if (roll < 0.88) {
-    return {
-      id: 'slalom_trams',
-      length: 42,
-      ground: 'track',
-      obstacles: [
-        { kind: 'train_holiday', lane: 0, zOffset: 14, length: 12 },
-        { kind: 'train_boxcar', lane: 1, zOffset: 26, length: 12 },
-        { kind: 'train_holiday', lane: 2, zOffset: 34, length: 12 },
-        { kind: 'low_barrier', lane: 2, zOffset: 14, length: 0.9 },
-      ],
-      pickups: [
-        ...buildCoinArc(1, 7, 5, 2.1, 1.0, 0),
-        ...buildCoinArc(0, 23, 6, 2.1, 1.0, 0),
-        { kind: 'power_x2', lane: 2, zOffset: 21, y: 1.35 },
-      ],
-    };
-  }
-
+  // Highway ramp bus rooftop adventure
   return {
-    id: 'gift_boulevard',
-    length: 36,
-    ground: 'track',
+    id: 'highway_ramp_run',
+    length: 40,
+    ground: 'highway',
     obstacles: [
-      { kind: 'train_ramp', lane: 1, zOffset: 16, length: 15, hasRamp: true },
-      { kind: 'low_barrier', lane: 0, zOffset: 12, length: 0.9 },
-      { kind: 'high_barrier', lane: 2, zOffset: 12, length: 0.9 },
+      { kind: 'train_ramp', lane: 1, zOffset: 18, length: 14, hasRamp: true },
+      { kind: 'train_boxcar', lane: 0, zOffset: 24, length: 8.5 },
+      { kind: 'low_barrier', lane: 2, zOffset: 14, length: 1.0 },
     ],
     pickups: [
-      ...buildCoinArc(0, 18, 5, 2.1, 1.0, 0),
-      ...buildCoinArc(1, 10, 6, 2.4, 3.6, 0.35),
-      ...buildCoinArc(2, 18, 5, 2.1, 1.0, 0),
-      { kind: 'power_magnet', lane: 1, zOffset: 28, y: 3.9 },
+      ...buildCoinArc(1, 12, 7, 2.3, 3.6, 0.35),
+      { kind: 'power_board', lane: 1, zOffset: 30, y: 3.9 },
+      ...buildCoinArc(2, 19, 4, 2.2, 1.0, 0),
     ],
   };
 }

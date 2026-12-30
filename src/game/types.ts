@@ -3,12 +3,12 @@ export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 export type LaneIndex = 0 | 1 | 2; // 0 = left, 1 = center, 2 = right
 
 export type ObstacleKind =
-  | 'low_barrier'      // jump over
-  | 'high_barrier'     // slide under
-  | 'train_holiday'    // tall crimson/green tram (stationary or moving)
-  | 'train_boxcar'     // tall grey freight boxcar (stationary or moving)
-  | 'train_ramp'       // train with climbable snowy ramp on front
-  | 'ice_floe';        // floating safe ice pad inside icy canal gap (visual + step pad)
+  | 'low_barrier'      // road barrier or broken dirt pothole (jump over)
+  | 'high_barrier'     // overhead bamboo/highway arch banner (slide under)
+  | 'train_holiday'    // colorful Bangladeshi passenger bus
+  | 'train_boxcar'     // private car / microbus / CNG
+  | 'train_ramp'       // climbable ramp bus/truck
+  | 'ice_floe';        // wooden Bangladeshi boat (nouka) crossing the river
 
 export type PickupKind =
   | 'coin'
@@ -17,7 +17,7 @@ export type PickupKind =
   | 'power_magnet'
   | 'power_board';
 
-export type GroundKind = 'track' | 'canal';
+export type GroundKind = 'highway' | 'dirt' | 'river';
 
 export interface ObstacleEntity {
   id: number;
@@ -68,6 +68,10 @@ export interface HudSnapshot {
   maxLives: number;
   placeIndex: number;
   placeName: string;
+  isNanaBari: boolean;
+  groundKind: GroundKind;
+  commentaryText: string | null;
+  commentaryError: string | null;
   newRecord: boolean;
   crashReason: 'train' | 'barrier' | 'water' | null;
   muted: boolean;

@@ -144,24 +144,46 @@ test('hoverboard absorbs crash and 3 hits trigger gameover', () => {
 test('places advance in exact order from Barishal to Mollabari', () => {
   assert.equal(PLACES.length, 8);
   assert.equal(getPlaceForDistance(0).name, 'বরিশাল');
+  assert.equal(getPlaceForDistance(0).isNanaBari, false);
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 1).name, 'বাকেরগঞ্জ');
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 2).name, 'নেয়ামতি');
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 3).name, 'বিবিচিনি');
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 4).name, 'ঝোপখালী');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 4).isNanaBari, true);
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 5).name, 'বেতাগী');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 5).isNanaBari, true);
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 6).name, 'ভাগলের পাড়');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 6).isNanaBari, false);
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 7).name, 'মোল্লাবাড়ি');
+  assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 7).isNanaBari, true);
   assert.equal(getPlaceForDistance(LOCATION_DISTANCE * 8).name, 'বরিশাল');
 });
 
-test('pickTrackPattern always leaves valid safe opening chunks and canal chunks', () => {
+test('bumpy village dirt road elevation joins cleanly at chunk seams', async () => {
+  const { computeRoadBumpOffset } = await import('./rules');
+  assert.equal(computeRoadBumpOffset('highway', 0.5), 0);
+  assert.equal(computeRoadBumpOffset('river', 0.5), 0);
+  assert.equal(computeRoadBumpOffset('dirt', 0), 0);
+  assert.equal(Math.abs(computeRoadBumpOffset('dirt', 1)) < 0.0001, true);
+  assert.ok(computeRoadBumpOffset('dirt', 0.25) > 0.1);
+});
+
+test('pickTrackPattern always leaves valid highway, dirt road, and river boat chunks', () => {
   const c0 = pickTrackPattern(0);
   const c1 = pickTrackPattern(1);
-  const c3 = pickTrackPattern(3);
-  assert.equal(c0.ground, 'track');
-  assert.equal(c1.ground, 'track');
-  assert.equal(c3.ground, 'canal');
-  assert.ok(c3.obstacles.some((o) => o.kind === 'ice_floe'));
+  const c2 = pickTrackPattern(2);
+  assert.equal(c0.ground, 'highway');
+  assert.equal(c1.ground, 'dirt');
+  assert.equal(c2.ground, 'river');
+  assert.ok(c2.obstacles.some((o) => o.kind === 'ice_floe'));
+
+  const boat = makeObs({ kind: 'ice_floe', lane: 1, z: -10, length: 7.5, width: 2.45, height: 0.32 });
+  const ride = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0.2, z: -10, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    boat
+  );
+  assert.equal(ride.type, 'top');
+  assert.equal(ride.surfaceY, 0.32);
 });
 
 test('saveProgress and loadSavedProgress round-trip cleanly', () => {

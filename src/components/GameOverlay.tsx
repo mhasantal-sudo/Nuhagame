@@ -9,10 +9,11 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { formatScore, PLACES } from '../game/rules';
+import { formatScore, isNanaBariPlace, PLACES } from '../game/rules';
 import type { HudSnapshot } from '../game/types';
 import {
   CrownCoinIcon,
@@ -25,6 +26,7 @@ import {
 } from './GameIcons';
 
 const HERO_PHOTO_SRC = '/assets/aistudio/IMG_20261227_194719_a88a3a17.jpg';
+const JUHA_PHOTO_SRC = '/assets/aistudio/IMG_20261216_111915_cc2a0326.jpg';
 const MOM_PHOTO_SRC = '/assets/aistudio/IMG_20261227_210133_c141a022.jpg';
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -88,23 +90,40 @@ export function GameOverlay({
           {/* Asymmetric left/bottom hero title lockup over calm blue sky */}
           <div className="flex flex-1 items-end md:items-center pb-4 md:pb-0">
             <div className="flex max-w-md flex-col items-center md:items-start text-center md:text-left mx-auto md:mx-0">
-              {/* Smiling child & Mother photo medallions */}
-              <div className="mb-3 flex items-center gap-3">
-                <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-full border-4 border-[#fff6e5] shadow-[0_6px_0_#a32556,0_12px_24px_rgba(16,42,86,0.4)] bg-[#e84a84]">
-                  <img
-                    src={HERO_PHOTO_SRC}
-                    alt="বাবুর ছবি"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
-                  />
+              {/* Smiling Noha, Juha & Ammu photo medallions */}
+              <div className="mb-3 flex items-center gap-2.5">
+                <div className="flex flex-col items-center">
+                  <div className="relative h-20 w-20 sm:h-22 sm:w-22 shrink-0 overflow-hidden rounded-full border-4 border-[#fff6e5] shadow-[0_6px_0_#a32556,0_12px_24px_rgba(16,42,86,0.4)] bg-[#e84a84]">
+                    <img
+                      src={HERO_PHOTO_SRC}
+                      alt="নোহার ছবি"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                    />
+                  </div>
+                  <span className="mt-0.5 text-xs font-bold text-white hud-stroke-sm">নোহা</span>
                 </div>
-                <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-full border-3 border-[#ffe8b3] shadow-[0_5px_0_#8f5c1a,0_10px_20px_rgba(16,42,86,0.35)] bg-[#f4c77b]">
-                  <img
-                    src={MOM_PHOTO_SRC}
-                    alt="বাবুর মা"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
-                  />
+                <div className="flex flex-col items-center">
+                  <div className="relative h-18 w-18 sm:h-20 sm:w-20 shrink-0 overflow-hidden rounded-full border-4 border-[#ffe6ed] shadow-[0_5px_0_#9e4860,0_10px_20px_rgba(16,42,86,0.38)] bg-[#df9fa3]">
+                    <img
+                      src={JUHA_PHOTO_SRC}
+                      alt="জুহার ছবি"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
+                    />
+                  </div>
+                  <span className="mt-0.5 text-xs font-bold text-white hud-stroke-sm">জুহা</span>
+                </div>
+                <div className="flex flex-col items-center">
+                  <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-full border-3 border-[#ffe8b3] shadow-[0_5px_0_#8f5c1a,0_10px_20px_rgba(16,42,86,0.35)] bg-[#f4c77b]">
+                    <img
+                      src={MOM_PHOTO_SRC}
+                      alt="আম্মু"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
+                    />
+                  </div>
+                  <span className="mt-0.5 text-xs font-bold text-[#ffe899] hud-stroke-sm">আম্মু</span>
                 </div>
                 {hud.bestScore > 0 && (
                   <div className="flex flex-col items-start pl-1">
@@ -120,14 +139,14 @@ export function GameOverlay({
 
               {/* Bespoke SVG Title Emblem */}
               <svg
-                viewBox="0 0 380 124"
-                className="w-[300px] sm:w-[370px] h-auto drop-shadow-[0_6px_0_rgba(16,42,86,0.6)]"
+                viewBox="0 0 430 124"
+                className="w-[310px] sm:w-[390px] h-auto drop-shadow-[0_6px_0_rgba(16,42,86,0.6)]"
                 role="img"
-                aria-label="বাবুর উইন্টার রান"
+                aria-label="নোহা ও জুহার নানাবাড়ির পথে"
               >
                 <text
-                  x="190"
-                  y="52"
+                  x="215"
+                  y="50"
                   textAnchor="middle"
                   fill="#ffea57"
                   stroke="#102a56"
@@ -137,11 +156,11 @@ export function GameOverlay({
                   fontWeight="700"
                   fontSize="44"
                 >
-                  বাবুর
+                  নোহা ও জুহার
                 </text>
                 <text
-                  x="190"
-                  y="104"
+                  x="215"
+                  y="102"
                   textAnchor="middle"
                   fill="#ffffff"
                   stroke="#102a56"
@@ -149,9 +168,9 @@ export function GameOverlay({
                   paintOrder="stroke fill"
                   fontFamily="Hind Siliguri, sans-serif"
                   fontWeight="700"
-                  fontSize="46"
+                  fontSize="42"
                 >
-                  উইন্টার রান
+                  নানাবাড়ির পথে
                 </text>
               </svg>
 
@@ -174,10 +193,10 @@ export function GameOverlay({
           {/* Route & gentle controls footer */}
           <div className="flex flex-col gap-1 text-center md:text-left">
             <p className="text-xs sm:text-sm font-bold text-[#ffec8a] hud-stroke-sm">
-              {PLACES.join(' → ')}
+              {PLACES.map((p, i) => (isNanaBariPlace(i) ? `★${p}` : p)).join(' → ')} (★ নানাবাড়ি)
             </p>
             <p className="text-sm sm:text-base font-semibold text-white hud-stroke-sm">
-              ← → লেন বদল · ↑ উঁচু লাফ (২ বার) · ↓ স্লাইড · ৩ বার আঘাত হলে মা ধরবে
+              ← → লেন বদল · ↑ উঁচু লাফ (২ বার) · ↓ স্লাইড · ৩ বার আঘাত হলে আম্মু ধরবে
             </p>
           </div>
         </div>
@@ -231,7 +250,7 @@ export function GameOverlay({
                 <div className="h-8 w-8 overflow-hidden rounded-full border-2 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_2px_0_#102a56]">
                   <img
                     src={MOM_PHOTO_SRC}
-                    alt="বাবুর মা"
+                    alt="আম্মু"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
                   />
@@ -251,15 +270,46 @@ export function GameOverlay({
               </div>
             </div>
 
-            {/* Top-center current location name banner (exact viewport center) */}
+            {/* Top-center GIANT Bangladesh highway green signboard (exact viewport center!) */}
             <div
               data-testid="hud-place"
-              className="fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-2xl border-2 border-[#ffe48c] bg-[#1552a1]/92 px-3.5 py-1.5 shadow-[0_4px_0_#0e2d5c] whitespace-nowrap"
+              className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none"
             >
-              <MapPin className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-[#ffda4d]" />
-              <span className="text-sm sm:text-lg font-bold text-white leading-none">
-                {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
-              </span>
+              <div
+                className={`flex items-center gap-2 rounded-2xl border-3 px-4 sm:px-6 py-1.5 sm:py-2 shadow-[0_5px_0_#073524] whitespace-nowrap ${
+                  hud.isNanaBari
+                    ? 'border-[#ffe252] bg-[#0b7346]/96'
+                    : 'border-white bg-[#0d6e4a]/95'
+                }`}
+              >
+                <MapPin className="h-5 w-5 sm:h-7 sm:w-7 shrink-0 text-[#ffde4d]" />
+                <span className="text-lg sm:text-3xl font-extrabold tracking-wide text-white leading-none drop-shadow-[0_2px_0_rgba(0,0,0,0.4)]">
+                  {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+                </span>
+                {hud.isNanaBari && (
+                  <span className="ml-1 flex items-center gap-0.5 rounded-lg bg-[#d92d4f] px-2 py-0.5 text-xs sm:text-sm font-bold text-[#fff4c2]">
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                    নানাবাড়ি
+                  </span>
+                )}
+              </div>
+              {hud.commentaryText && (
+                <div
+                  data-testid="hud-commentary"
+                  className="mt-1.5 flex max-w-[90vw] sm:max-w-lg items-center gap-1.5 rounded-xl border-2 border-[#ffe27a] bg-[#163a70]/92 px-3 py-1 text-xs sm:text-sm font-bold text-[#fff7d6] shadow-[0_3px_0_rgba(10,25,52,0.65)]"
+                >
+                  <Volume2 className="h-4 w-4 shrink-0 text-[#ffd84d]" />
+                  <span className="truncate">{hud.commentaryText}</span>
+                </div>
+              )}
+              {hud.commentaryError && !hud.muted && (
+                <div
+                  data-testid="hud-voice-error"
+                  className="mt-1 max-w-[90vw] sm:max-w-md rounded-lg bg-[#78490b]/90 border border-[#ffe27a]/60 px-2.5 py-0.5 text-[11px] font-bold text-[#fff4c2]"
+                >
+                  {hud.commentaryError}
+                </div>
+              )}
             </div>
 
             {/* Top-right Controls + Real Child Portrait & Best Score */}
@@ -291,18 +341,28 @@ export function GameOverlay({
                 </button>
               </div>
 
-              {/* Character portrait card + Best score (matching reference slot!) */}
+              {/* Noha & Juha twin portrait card + Best score */}
               <div className="flex flex-col items-center">
                 <span className="text-[11px] sm:text-xs font-bold text-white hud-stroke-sm leading-tight">
-                  সর্বোচ্চ
+                  নোহা · জুহা
                 </span>
-                <div className="mt-0.5 h-12 w-12 sm:h-14 sm:w-14 overflow-hidden rounded-xl border-3 border-[#fff3d6] bg-[#e84a84] shadow-[0_3px_0_#102a56]">
-                  <img
-                    src={HERO_PHOTO_SRC}
-                    alt="বাবু"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
-                  />
+                <div className="mt-0.5 flex items-center -space-x-2">
+                  <div className="h-11 w-11 sm:h-13 sm:w-13 overflow-hidden rounded-xl border-3 border-[#fff3d6] bg-[#e84a84] shadow-[0_3px_0_#102a56]">
+                    <img
+                      src={HERO_PHOTO_SRC}
+                      alt="নোহা"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
+                    />
+                  </div>
+                  <div className="h-10 w-10 sm:h-12 sm:w-12 overflow-hidden rounded-xl border-3 border-[#ffe6ed] bg-[#df9fa3] shadow-[0_3px_0_#102a56]">
+                    <img
+                      src={JUHA_PHOTO_SRC}
+                      alt="জুহা"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
+                    />
+                  </div>
                 </div>
                 <span className="font-game-num mt-0.5 text-sm sm:text-base font-bold text-[#ffec80] hud-stroke-sm leading-none">
                   {hud.bestScore}
@@ -311,9 +371,9 @@ export function GameOverlay({
             </div>
           </div>
 
-          {/* Top-center brief toast alert below place sign (clear of track sightline!) */}
+          {/* Brief alert toast below commentary (clear of track sightline!) */}
           {hud.toastText && (
-            <div className="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#ffe27a] bg-[#e84a84]/94 px-4 py-1 text-sm sm:text-base font-bold text-white shadow-[0_4px_0_rgba(12,35,70,0.55)] whitespace-nowrap">
+            <div className="fixed top-24 sm:top-28 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#ffe27a] bg-[#e84a84]/94 px-4 py-1 text-sm sm:text-base font-bold text-white shadow-[0_4px_0_rgba(12,35,70,0.55)] whitespace-nowrap">
               {hud.toastText}
             </div>
           )}
@@ -459,27 +519,35 @@ export function GameOverlay({
       {hud.phase === 'gameover' && (
         <div className="pointer-events-auto flex h-full w-full items-center justify-center bg-[#286bb8]/65 p-4">
           <div className="score-card-panel relative flex w-full max-w-sm flex-col items-center rounded-3xl px-6 pt-12 pb-6 text-center">
-            {/* Overlapping Babu & Mother photo badges */}
-            <div className="absolute -top-11 flex items-center -space-x-4">
-              <div className="h-20 w-20 overflow-hidden rounded-full border-4 border-[#fff6e5] bg-[#e84a84] shadow-[0_5px_0_#102a56]">
+            {/* Overlapping Noha, Juha & Ammu photo badges */}
+            <div className="absolute -top-11 flex items-center -space-x-3">
+              <div className="h-18 w-18 overflow-hidden rounded-full border-4 border-[#fff6e5] bg-[#e84a84] shadow-[0_5px_0_#102a56]">
                 <img
                   src={HERO_PHOTO_SRC}
-                  alt="বাবুর ছবি"
+                  alt="নোহার ছবি"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover object-[56%_30%] scale-[1.9]"
                 />
               </div>
-              <div className="h-16 w-16 overflow-hidden rounded-full border-4 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_5px_0_#102a56]">
+              <div className="h-17 w-17 overflow-hidden rounded-full border-4 border-[#ffe6ed] bg-[#df9fa3] shadow-[0_5px_0_#102a56]">
+                <img
+                  src={JUHA_PHOTO_SRC}
+                  alt="জুহার ছবি"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-[48%_22%] scale-[2.3]"
+                />
+              </div>
+              <div className="h-15 w-15 overflow-hidden rounded-full border-4 border-[#ffe8b3] bg-[#f4c77b] shadow-[0_5px_0_#102a56]">
                 <img
                   src={MOM_PHOTO_SRC}
-                  alt="বাবুর মা"
+                  alt="আম্মু"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover object-[50%_32%] scale-[1.28]"
                 />
               </div>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-bold text-white hud-stroke">মা ধরে ফেলেছে!</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white hud-stroke">আম্মু ধরে ফেলেছে!</h2>
 
             <p className="mt-1 flex items-center gap-1 text-sm font-bold text-[#ffe57f] hud-stroke-sm">
               <MapPin className="h-4 w-4" />

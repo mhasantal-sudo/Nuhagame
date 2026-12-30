@@ -8,20 +8,108 @@ export class GameAudio {
   private lastCoinTime = 0;
   private bgmTimer: number | null = null;
   private bgmStep = 0;
+  private bgmDucking = false;
+  private bgmSuppressed = false;
+  private voiceSource: AudioBufferSourceNode | null = null;
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible' && !this.muted && this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  };
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+  }
+
+  public setMusicDuck(duck: boolean): void {
+    this.bgmDucking = duck;
+  }
+
+  public setVoiceFocus(focused: boolean): void {
+    this.bgmSuppressed = focused;
+  }
+
+  public stopVoice(): void {
+    if (this.voiceSource) {
+      try {
+        this.voiceSource.onended = null;
+        this.voiceSource.stop();
+        this.voiceSource.disconnect();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.voiceSource = null;
+    }
+  }
+
+  public async playVoiceBase64(
+    base64Wav: string,
+    opts?: { playbackRate?: number; volume?: number; onEnd?: () => void }
+  ): Promise<boolean> {
+    if (this.muted) {
+      opts?.onEnd?.();
+      return false;
+    }
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'suspended') {
+      return false;
+    }
+    try {
+      const binary = atob(base64Wav);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const buffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
+      if (this.muted) {
+        opts?.onEnd?.();
+        return false;
+      }
+      this.stopVoice();
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      if (opts?.playbackRate && opts.playbackRate !== 1) {
+        source.playbackRate.value = opts.playbackRate;
+      }
+      const gain = ctx.createGain();
+      gain.gain.value = opts?.volume ?? 1.0;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      this.voiceSource = source;
+      source.onended = () => {
+        if (this.voiceSource === source) {
+          this.voiceSource = null;
+        }
+        opts?.onEnd?.();
+      };
+      source.start(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   public unlock(): void {
     if (this.muted) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return;
+    }
     if (typeof navigator !== 'undefined' && 'userActivation' in navigator && !navigator.userActivation.hasBeenActive) {
       return;
     }
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      this.ctx = new AudioCtx();
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
       }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
     }
   }
 
@@ -33,6 +121,7 @@ export class GameAudio {
     this.muted = muted;
     if (muted) {
       this.stopMusic();
+      this.stopVoice();
     }
   }
 
@@ -44,7 +133,7 @@ export class GameAudio {
   public startMusic(): void {
     if (this.muted || this.bgmTimer !== null) return;
     this.unlock();
-    // Cheerful bouncy winter bells melody
+    // Cheerful bouncy melody looping softly underneath the kid-voice commentary
     const melody = [
       659.25, 0, 659.25, 0, 659.25, 0, 0, 0,
       659.25, 0, 659.25, 0, 659.25, 0, 0, 0,
@@ -52,11 +141,12 @@ export class GameAudio {
       698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 0,
     ];
     this.bgmTimer = window.setInterval(() => {
-      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      if (this.muted || this.bgmSuppressed || !this.ctx || this.ctx.state !== 'running') return;
       const freq = melody[this.bgmStep % melody.length];
       this.bgmStep++;
       if (freq > 0) {
-        this.playTone(freq, 'triangle', 0.14, 0.025, 0.01);
+        const vol = this.bgmDucking ? 0.006 : 0.025;
+        this.playTone(freq, 'triangle', 0.14, vol, 0.01);
       }
     }, 170);
   }
@@ -162,7 +252,11 @@ export class GameAudio {
   }
 
   public dispose(): void {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
     this.stopMusic();
+    this.stopVoice();
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

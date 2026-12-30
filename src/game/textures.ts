@@ -5,6 +5,8 @@ export interface GameTextureSet {
   scarfPattern: THREE.CanvasTexture;
   beanieKnit: THREE.CanvasTexture;
   trackBed: THREE.CanvasTexture;
+  dirtRoad: THREE.CanvasTexture;
+  grassBank: THREE.CanvasTexture;
   canalWater: THREE.CanvasTexture;
   hazardStripe: THREE.CanvasTexture;
   arrowSign: THREE.CanvasTexture;
@@ -12,6 +14,11 @@ export interface GameTextureSet {
   windowFacadeWarm: THREE.CanvasTexture;
   windowFacadeCool: THREE.CanvasTexture;
   skyDome: THREE.CanvasTexture;
+  babyFace: THREE.CanvasTexture;
+  juhaFace: THREE.CanvasTexture;
+  juhaJacket: THREE.CanvasTexture;
+  momFace: THREE.CanvasTexture;
+  roadSignTextures: THREE.CanvasTexture[];
   dispose: () => void;
 }
 
@@ -125,80 +132,119 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   }
   const beanieKnit = finalizeTexture(knitC, 2, 1, maxAnisotropy);
 
-  // 4. HD 1024px Railway gravel ballast + frost edge crystals
+  // 4. HD Barishal–Betagi paved asphalt highway (dark tarmac, white edge lines, yellow lane dashes, grassy shoulders)
   const [trackC, trackCtx] = makeCanvas(1024, 1024);
-  trackCtx.fillStyle = '#8b816e';
+  trackCtx.fillStyle = '#3c434d';
   trackCtx.fillRect(0, 0, 1024, 1024);
-  // Three subtle track shadow trenches underneath each rail lane
-  for (const laneCenter of [175, 512, 849]) {
-    const tGrad = trackCtx.createLinearGradient(laneCenter - 120, 0, laneCenter + 120, 0);
-    tGrad.addColorStop(0, 'rgba(60, 50, 38, 0)');
-    tGrad.addColorStop(0.5, 'rgba(52, 42, 30, 0.32)');
-    tGrad.addColorStop(1, 'rgba(60, 50, 38, 0)');
-    trackCtx.fillStyle = tGrad;
-    trackCtx.fillRect(laneCenter - 120, 0, 240, 1024);
-  }
-  // Smooth high-density rounded ballast pebbles (zero boxy pixel look up close)
-  for (let i = 0; i < 6500; i++) {
-    const px = (i * 173 + (i % 19) * 11) % 1024;
-    const py = (i * 397 + Math.floor(i / 13) * 47) % 1024;
-    const rx = 1.6 + (i % 5) * 0.72;
-    const ry = 1.3 + ((i + 2) % 4) * 0.65;
-    const shade =
-      i % 5 === 0
-        ? 'rgba(184, 176, 154, 0.52)'
-        : i % 5 === 1
-          ? 'rgba(104, 97, 84, 0.42)'
-          : i % 5 === 2
-            ? 'rgba(157, 146, 124, 0.48)'
-            : i % 5 === 3
-              ? 'rgba(205, 224, 238, 0.42)'
-              : 'rgba(122, 112, 95, 0.45)';
-    trackCtx.fillStyle = shade;
+  for (let i = 0; i < 6000; i++) {
+    const px = (i * 193 + (i % 17) * 13) % 1024;
+    const py = (i * 389 + Math.floor(i / 11) * 43) % 1024;
+    const sz = 1.4 + (i % 4) * 0.7;
+    trackCtx.fillStyle =
+      i % 3 === 0 ? 'rgba(95, 105, 118, 0.34)' : i % 3 === 1 ? 'rgba(34, 40, 48, 0.42)' : 'rgba(130, 138, 148, 0.2)';
     trackCtx.beginPath();
-    trackCtx.ellipse(px, py, rx, ry, (i % 7) * 0.45, 0, Math.PI * 2);
+    trackCtx.arc(px, py, sz, 0, Math.PI * 2);
     trackCtx.fill();
   }
-  // Soft crisp snow frosting along track curbs
-  const gradL = trackCtx.createLinearGradient(0, 0, 150, 0);
-  gradL.addColorStop(0, 'rgba(225, 243, 255, 0.88)');
-  gradL.addColorStop(0.5, 'rgba(225, 243, 255, 0.38)');
-  gradL.addColorStop(1, 'rgba(225, 243, 255, 0)');
-  trackCtx.fillStyle = gradL;
-  trackCtx.fillRect(0, 0, 150, 1024);
-  const gradR = trackCtx.createLinearGradient(874, 0, 1024, 0);
-  gradR.addColorStop(0, 'rgba(225, 243, 255, 0)');
-  gradR.addColorStop(0.5, 'rgba(225, 243, 255, 0.38)');
-  gradR.addColorStop(1, 'rgba(225, 243, 255, 0.88)');
-  trackCtx.fillStyle = gradR;
-  trackCtx.fillRect(874, 0, 150, 1024);
+  const shL = trackCtx.createLinearGradient(0, 0, 92, 0);
+  shL.addColorStop(0, '#5a8f3b');
+  shL.addColorStop(0.55, '#8a7a5c');
+  shL.addColorStop(1, 'rgba(60, 67, 77, 0)');
+  trackCtx.fillStyle = shL;
+  trackCtx.fillRect(0, 0, 92, 1024);
+  const shR = trackCtx.createLinearGradient(932, 0, 1024, 0);
+  shR.addColorStop(0, 'rgba(60, 67, 77, 0)');
+  shR.addColorStop(0.45, '#8a7a5c');
+  shR.addColorStop(1, '#5a8f3b');
+  trackCtx.fillStyle = shR;
+  trackCtx.fillRect(932, 0, 92, 1024);
+  trackCtx.fillStyle = 'rgba(245, 248, 250, 0.92)';
+  trackCtx.fillRect(96, 0, 18, 1024);
+  trackCtx.fillRect(910, 0, 18, 1024);
+  trackCtx.fillStyle = '#f8cb3a';
+  for (let y = 24; y < 1024; y += 160) {
+    trackCtx.fillRect(366, y, 16, 86);
+    trackCtx.fillRect(642, y, 16, 86);
+  }
   const trackBed = finalizeTexture(trackC, 1, 2, maxAnisotropy);
 
-  // 5. HD Icy blue canal water texture with shimmering caustics
+  // 4b. HD Rural Bangladeshi muddy/brick-dust village dirt road (কাঁচা রাস্তা)
+  const [dirtC, dirtCtx] = makeCanvas(1024, 1024);
+  const dGrad = dirtCtx.createLinearGradient(0, 0, 1024, 0);
+  dGrad.addColorStop(0, '#5a8e36');
+  dGrad.addColorStop(0.1, '#9d7448');
+  dGrad.addColorStop(0.5, '#b68955');
+  dGrad.addColorStop(0.9, '#9d7448');
+  dGrad.addColorStop(1, '#5a8e36');
+  dirtCtx.fillStyle = dGrad;
+  dirtCtx.fillRect(0, 0, 1024, 1024);
+  for (const laneCenter of [240, 512, 784]) {
+    const rut = dirtCtx.createLinearGradient(laneCenter - 110, 0, laneCenter + 110, 0);
+    rut.addColorStop(0, 'rgba(92, 62, 34, 0)');
+    rut.addColorStop(0.5, 'rgba(92, 62, 34, 0.36)');
+    rut.addColorStop(1, 'rgba(92, 62, 34, 0)');
+    dirtCtx.fillStyle = rut;
+    dirtCtx.fillRect(laneCenter - 110, 0, 220, 1024);
+  }
+  for (let i = 0; i < 4800; i++) {
+    const px = (i * 179 + (i % 23) * 9) % 1024;
+    const py = (i * 401 + Math.floor(i / 13) * 37) % 1024;
+    const rx = 2.0 + (i % 5) * 1.1;
+    const ry = 1.6 + ((i + 3) % 4) * 0.9;
+    dirtCtx.fillStyle =
+      i % 6 === 0
+        ? 'rgba(196, 114, 78, 0.42)'
+        : i % 6 === 1
+          ? 'rgba(112, 76, 40, 0.38)'
+          : i % 6 === 2
+            ? 'rgba(218, 184, 134, 0.38)'
+            : i % 6 === 3
+              ? 'rgba(84, 132, 48, 0.25)'
+              : 'rgba(148, 106, 64, 0.36)';
+    dirtCtx.beginPath();
+    dirtCtx.ellipse(px, py, rx, ry, (i % 7) * 0.45, 0, Math.PI * 2);
+    dirtCtx.fill();
+  }
+  const dirtRoad = finalizeTexture(dirtC, 1, 2, maxAnisotropy);
+
+  // 4c. Lush green Bangladeshi roadside grass bank
+  const [grassC, grassCtx] = makeCanvas(512, 512);
+  grassCtx.fillStyle = '#4e8f35';
+  grassCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2400; i++) {
+    const gx = (i * 131 + (i % 13) * 17) % 512;
+    const gy = (i * 257 + Math.floor(i / 9) * 29) % 512;
+    grassCtx.fillStyle =
+      i % 3 === 0 ? 'rgba(112, 178, 62, 0.48)' : i % 3 === 1 ? 'rgba(56, 108, 34, 0.45)' : 'rgba(144, 198, 78, 0.32)';
+    grassCtx.fillRect(gx, gy, 3, 7);
+  }
+  const grassBank = finalizeTexture(grassC, 2, 2, maxAnisotropy);
+
+  // 5. HD Southern Bengal river water texture (Bishkhali / Paira / Kirtonkhola green-blue ripples)
   const [waterC, waterCtx] = makeCanvas(512, 512);
   const wGrad = waterCtx.createLinearGradient(0, 0, 512, 0);
-  wGrad.addColorStop(0, '#0a6fb3');
-  wGrad.addColorStop(0.5, '#1ca0eb');
-  wGrad.addColorStop(1, '#0a6fb3');
+  wGrad.addColorStop(0, '#0f6f78');
+  wGrad.addColorStop(0.5, '#1b9aa6');
+  wGrad.addColorStop(1, '#0f6f78');
   waterCtx.fillStyle = wGrad;
   waterCtx.fillRect(0, 0, 512, 512);
-  waterCtx.strokeStyle = 'rgba(180, 242, 255, 0.45)';
-  waterCtx.lineWidth = 6;
-  for (let i = 0; i < 20; i++) {
+  waterCtx.strokeStyle = 'rgba(195, 245, 245, 0.38)';
+  waterCtx.lineWidth = 5;
+  for (let i = 0; i < 26; i++) {
     const x = (i * 83 + 20) % 512;
     const y = (i * 113 + 15) % 512;
     waterCtx.beginPath();
-    waterCtx.ellipse(x, y, 42, 11, 0, 0, Math.PI * 2);
+    waterCtx.ellipse(x, y, 48, 11, 0, 0, Math.PI * 2);
     waterCtx.stroke();
   }
-  waterCtx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+  waterCtx.strokeStyle = 'rgba(255, 250, 210, 0.35)';
   waterCtx.lineWidth = 3;
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < 28; i++) {
     const x = (i * 67) % 512;
     const y = (i * 91) % 512;
     waterCtx.beginPath();
     waterCtx.moveTo(x, y);
-    waterCtx.lineTo(x + 18, y + 48);
+    waterCtx.lineTo(x + 28, y + 8);
     waterCtx.stroke();
   }
   const canalWater = finalizeTexture(waterC, 1, 2, maxAnisotropy);
@@ -323,35 +369,35 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   const windowFacadeWarm = makeWindowTex(true);
   const windowFacadeCool = makeWindowTex(false);
 
-  // 10. HD gradient winter sky dome with crisp sun glow & soft drifting clouds
+  // 10. HD Warm sunny tropical Bangladesh sky dome with golden horizon & fluffy clouds
   const [skyC, skyCtx] = makeCanvas(1024, 512);
   const skyGrad = skyCtx.createLinearGradient(0, 0, 0, 512);
-  skyGrad.addColorStop(0, '#2a75d8');
-  skyGrad.addColorStop(0.42, '#5caaf5');
-  skyGrad.addColorStop(0.75, '#a7d7fc');
-  skyGrad.addColorStop(1, '#dcf0ff');
+  skyGrad.addColorStop(0, '#2c8ae0');
+  skyGrad.addColorStop(0.45, '#6ec2fa');
+  skyGrad.addColorStop(0.76, '#c7e9ff');
+  skyGrad.addColorStop(1, '#fff3cf');
   skyCtx.fillStyle = skyGrad;
   skyCtx.fillRect(0, 0, 1024, 512);
-  // Soft sunlit glow near horizon
-  const sunGlow = skyCtx.createRadialGradient(512, 290, 14, 512, 290, 210);
-  sunGlow.addColorStop(0, 'rgba(255, 250, 224, 0.72)');
-  sunGlow.addColorStop(0.35, 'rgba(255, 244, 200, 0.25)');
-  sunGlow.addColorStop(1, 'rgba(255, 244, 200, 0)');
+  // Warm golden Bengal sun glow near horizon
+  const sunGlow = skyCtx.createRadialGradient(540, 295, 16, 540, 295, 220);
+  sunGlow.addColorStop(0, 'rgba(255, 248, 204, 0.85)');
+  sunGlow.addColorStop(0.35, 'rgba(255, 232, 168, 0.34)');
+  sunGlow.addColorStop(1, 'rgba(255, 232, 168, 0)');
   skyCtx.fillStyle = sunGlow;
   skyCtx.fillRect(0, 0, 1024, 512);
-  // Soft painterly radial-gradient winter clouds
+  // Soft painterly clouds
   for (let i = 0; i < 12; i++) {
     const cx = (i * 107 + 45) % 1024;
-    const cy = 105 + (i % 4) * 38;
-    const rw = 88 + (i % 3) * 34;
+    const cy = 98 + (i % 4) * 38;
+    const rw = 94 + (i % 3) * 38;
     const rh = 24 + (i % 2) * 12;
     skyCtx.save();
     skyCtx.translate(cx, cy);
     skyCtx.scale(rw / rh, 1);
     const cGrad = skyCtx.createRadialGradient(0, 0, 2, 0, 0, rh);
-    cGrad.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
-    cGrad.addColorStop(0.55, 'rgba(240, 249, 255, 0.2)');
-    cGrad.addColorStop(1, 'rgba(240, 249, 255, 0)');
+    cGrad.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+    cGrad.addColorStop(0.55, 'rgba(248, 252, 255, 0.28)');
+    cGrad.addColorStop(1, 'rgba(248, 252, 255, 0)');
     skyCtx.fillStyle = cGrad;
     skyCtx.beginPath();
     skyCtx.arc(0, 0, rh, 0, Math.PI * 2);
@@ -362,11 +408,192 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   skyDome.wrapS = THREE.ClampToEdgeWrapping;
   skyDome.wrapT = THREE.ClampToEdgeWrapping;
 
+  // 11. Genuine real photo circular face textures for Babu & Mother (live-loaded with warm fallback!)
+  const makePhotoFaceTexture = (
+    src: string,
+    cropCxFrac: number,
+    cropCyFrac: number,
+    cropSizeFrac: number,
+    fallbackSkin: string
+  ) => {
+    const [fc, fctx] = makeCanvas(512, 512);
+    // Warm painted fallback so frame 1 renders cleanly before image finishes decoding
+    fctx.fillStyle = fallbackSkin;
+    fctx.beginPath();
+    fctx.arc(256, 256, 250, 0, Math.PI * 2);
+    fctx.fill();
+    fctx.fillStyle = '#241816';
+    fctx.beginPath();
+    fctx.arc(178, 224, 22, 0, Math.PI * 2);
+    fctx.arc(334, 224, 22, 0, Math.PI * 2);
+    fctx.fill();
+    fctx.strokeStyle = '#c85e68';
+    fctx.lineWidth = 14;
+    fctx.beginPath();
+    fctx.arc(256, 275, 68, 0.15 * Math.PI, 0.85 * Math.PI);
+    fctx.stroke();
+
+    const tex = new THREE.CanvasTexture(fc);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.max(1, Math.min(16, maxAnisotropy));
+    tex.needsUpdate = true;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const side = Math.min(iw, ih) * cropSizeFrac;
+      const sx = Math.max(0, Math.min(iw - side, iw * cropCxFrac - side * 0.5));
+      const sy = Math.max(0, Math.min(ih - side, ih * cropCyFrac - side * 0.5));
+      fctx.clearRect(0, 0, 512, 512);
+      fctx.save();
+      fctx.beginPath();
+      fctx.arc(256, 256, 248, 0, Math.PI * 2);
+      fctx.clip();
+      fctx.drawImage(img, sx, sy, side, side, 0, 0, 512, 512);
+      fctx.restore();
+      tex.needsUpdate = true;
+    };
+    img.src = src;
+    return tex;
+  };
+
+  const babyFace = makePhotoFaceTexture(
+    '/assets/aistudio/IMG_20261227_194719_a88a3a17.jpg',
+    0.53,
+    0.34,
+    0.46,
+    '#f4d0b2'
+  );
+  const juhaFace = makePhotoFaceTexture(
+    '/assets/aistudio/IMG_20261216_111915_cc2a0326.jpg',
+    0.47,
+    0.25,
+    0.44,
+    '#f2cbb0'
+  );
+  const momFace = makePhotoFaceTexture(
+    '/assets/aistudio/IMG_20261227_210133_c141a022.jpg',
+    0.5,
+    0.34,
+    0.62,
+    '#f0c9ab'
+  );
+
+  // 12. Cute cream corduroy floral pink jacket texture for Juha (from her photo!)
+  const [jjC, jjCtx] = makeCanvas(512, 512);
+  jjCtx.fillStyle = '#f2e8df';
+  jjCtx.fillRect(0, 0, 512, 512);
+  // Subtle vertical corduroy ribs
+  for (let x = 0; x < 512; x += 6) {
+    jjCtx.fillStyle = x % 12 === 0 ? 'rgba(180, 148, 130, 0.14)' : 'rgba(255, 255, 255, 0.12)';
+    jjCtx.fillRect(x, 0, 2, 512);
+  }
+  // Delicate dusty-pink flowers & tiny sage leaves
+  for (let i = 0; i < 38; i++) {
+    const fx = (i * 97 + (i % 5) * 31) % 512;
+    const fy = (i * 139 + Math.floor(i / 4) * 23) % 512;
+    jjCtx.fillStyle = '#9aa882';
+    jjCtx.beginPath();
+    jjCtx.ellipse(fx + 22, fy + 14, 11, 5, 0.5, 0, Math.PI * 2);
+    jjCtx.fill();
+    jjCtx.fillStyle = '#df9fa3';
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      jjCtx.beginPath();
+      jjCtx.arc(fx + Math.cos(a) * 14, fy + Math.sin(a) * 14, 10, 0, Math.PI * 2);
+      jjCtx.fill();
+    }
+    jjCtx.fillStyle = '#f5d9aa';
+    jjCtx.beginPath();
+    jjCtx.arc(fx, fy, 6, 0, Math.PI * 2);
+    jjCtx.fill();
+  }
+  const juhaJacket = finalizeTexture(jjC, 1.5, 1.5, maxAnisotropy);
+
+  // 13. Bold HD Bangladesh Highway Signboards & Nameplates (সাইনবোর্ড) for all 8 places!
+  const placeMeta: { num: string; name: string; sub: string; nanaBari?: boolean; dir: string }[] = [
+    { num: '১', name: 'বরিশাল', sub: 'বেতাগী · নানাবাড়ি ↑', dir: '↑' },
+    { num: '২', name: 'বাকেরগঞ্জ', sub: 'নানাবাড়ির সড়ক ↑', dir: '↑' },
+    { num: '৩', name: 'নেয়ামতি', sub: 'বেতাগী · ঝোপখালী ↗', dir: '↗' },
+    { num: '৪', name: 'বিবিচিনি', sub: 'সামনে ঝোপখালী ↑', dir: '↑' },
+    { num: '৫', name: 'ঝোপখালী', sub: '★ নানাবাড়ি ★', nanaBari: true, dir: '↑' },
+    { num: '৬', name: 'বেতাগী', sub: '★ নানাবাড়ি ★', nanaBari: true, dir: '↑' },
+    { num: '৭', name: 'ভাগলের পাড়', sub: 'মোল্লাবাড়ি সামনে ↑', dir: '↑' },
+    { num: '৮', name: 'মোল্লাবাড়ি', sub: '★ নানাবাড়ি ★', nanaBari: true, dir: '★' },
+  ];
+  const makeRoadSign = (info: (typeof placeMeta)[number]) => {
+    const [sc, sctx] = makeCanvas(768, 384);
+    // Authentic Bangladesh highway green (or festive royal red-gold for Nana Bari!)
+    const bg = sctx.createLinearGradient(0, 0, 0, 384);
+    if (info.nanaBari) {
+      bg.addColorStop(0, '#0c7c48');
+      bg.addColorStop(1, '#085832');
+    } else {
+      bg.addColorStop(0, '#0d6e4a');
+      bg.addColorStop(1, '#094e35');
+    }
+    sctx.fillStyle = bg;
+    sctx.fillRect(0, 0, 768, 384);
+
+    // Crisp white reflective outer border
+    sctx.strokeStyle = info.nanaBari ? '#ffe052' : '#f4faf7';
+    sctx.lineWidth = 18;
+    sctx.strokeRect(18, 18, 732, 348);
+
+    // Inner thin line for official highway plate look
+    sctx.strokeStyle = info.nanaBari ? '#ff8b9e' : 'rgba(255,255,255,0.45)';
+    sctx.lineWidth = 5;
+    sctx.strokeRect(36, 36, 696, 312);
+
+    // Big yellow place number badge on top-left
+    sctx.fillStyle = info.nanaBari ? '#ffcf24' : '#f8d047';
+    sctx.beginPath();
+    sctx.arc(108, 128, 52, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.fillStyle = '#0a3a26';
+    sctx.font = 'bold 64px "Hind Siliguri", sans-serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText(info.num, 108, 134);
+
+    // Huge arrow symbol on right
+    sctx.fillStyle = '#ffe159';
+    sctx.font = 'bold 92px sans-serif';
+    sctx.fillText(info.dir, 666, 132);
+
+    // HUGE bold Bengali place name!
+    sctx.fillStyle = '#ffffff';
+    sctx.font = 'bold 104px "Hind Siliguri", sans-serif';
+    sctx.shadowColor = 'rgba(0,0,0,0.45)';
+    sctx.shadowBlur = 8;
+    sctx.shadowOffsetY = 5;
+    sctx.fillText(info.name, 392, 138);
+    sctx.shadowBlur = 0;
+    sctx.shadowOffsetY = 0;
+
+    // Bright bottom ribbon strip
+    sctx.fillStyle = info.nanaBari ? '#d92d4f' : '#f5c72c';
+    sctx.fillRect(42, 244, 684, 88);
+    sctx.fillStyle = info.nanaBari ? '#fff6d1' : '#0b3823';
+    sctx.font = 'bold 50px "Hind Siliguri", sans-serif';
+    sctx.fillText(info.sub, 384, 292);
+
+    const tex = finalizeTexture(sc, 1, 1, maxAnisotropy);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  };
+  const roadSignTextures = placeMeta.map(makeRoadSign);
+
   return {
     coatPlaid,
     scarfPattern,
     beanieKnit,
     trackBed,
+    dirtRoad,
+    grassBank,
     canalWater,
     hazardStripe,
     arrowSign,
@@ -374,11 +601,18 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
     windowFacadeWarm,
     windowFacadeCool,
     skyDome,
+    babyFace,
+    juhaFace,
+    juhaJacket,
+    momFace,
+    roadSignTextures,
     dispose: () => {
       coatPlaid.dispose();
       scarfPattern.dispose();
       beanieKnit.dispose();
       trackBed.dispose();
+      dirtRoad.dispose();
+      grassBank.dispose();
       canalWater.dispose();
       hazardStripe.dispose();
       arrowSign.dispose();
@@ -386,6 +620,11 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
       windowFacadeWarm.dispose();
       windowFacadeCool.dispose();
       skyDome.dispose();
+      babyFace.dispose();
+      juhaFace.dispose();
+      juhaJacket.dispose();
+      momFace.dispose();
+      roadSignTextures.forEach((t) => t.dispose());
     },
   };
 }

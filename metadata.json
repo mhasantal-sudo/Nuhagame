@@ -1,6 +1,6 @@
 {
   "name": "বাবুর উইন্টার রান",
   "description": "শীতকালীন শহরের রেললাইনে দৌড়, কয়েন সংগ্রহ, স্লে হোভারবোর্ড আর মজার অ্যাডভেঞ্চার গেম।",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -170,41 +170,19 @@ export function buildHeroCharacter(textures: GameTextureSet): HeroRig {
   hairPony.scale.set(1.25, 0.85, 0.8);
   head.add(hairPony);
 
-  // Eyes & smile on front face (-Z facing forward along the run? No! In third-person chase camera:
-  // wait - if player runs toward -Z, camera is at +Z looking toward -Z. So character's FRONT faces -Z
-  // when running, OR we flip the character slightly on Title Screen so she smiles right at the camera!)
-  // Let's build her face at -Z so running forward faces -Z, and on the Title screen we rotate root.y = Math.PI
-  // so her adorable smiling face & pink beanie clips face the player directly!
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), eyeMat);
-  eyeL.position.set(-0.095, -0.01, -0.255);
-  head.add(eyeL);
-  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), eyeMat);
-  eyeR.position.set(0.095, -0.01, -0.255);
-  head.add(eyeR);
-
-  // Sparkle eye catchlights
-  const catchL = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), whiteMat);
-  catchL.position.set(-0.105, 0.004, -0.285);
-  head.add(catchL);
-  const catchR = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), whiteMat);
-  catchR.position.set(0.085, 0.004, -0.285);
-  head.add(catchR);
-
-  // Rosy cheeks
-  const cheekL = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), cheekMat);
-  cheekL.position.set(-0.16, -0.065, -0.22);
-  cheekL.scale.set(1.2, 0.65, 0.45);
-  head.add(cheekL);
-  const cheekR = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), cheekMat);
-  cheekR.position.set(0.16, -0.065, -0.22);
-  cheekR.scale.set(1.2, 0.65, 0.45);
-  head.add(cheekR);
-
-  // Big bright toothy smile (matches photo!)
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.018, 8, 12, Math.PI), whiteMat);
-  smile.position.set(0, -0.09, -0.245);
-  smile.rotation.z = Math.PI;
-  head.add(smile);
+  // Genuine real photo face of Babu seated flush inside her knitted beanie & head sphere (-Z front)
+  const photoFaceMat = new THREE.MeshBasicMaterial({ map: textures.babyFace });
+  const photoFace = new THREE.Mesh(new THREE.CircleGeometry(0.246, 36), photoFaceMat);
+  photoFace.position.set(0, 0.01, -0.285);
+  photoFace.rotation.y = Math.PI;
+  head.add(photoFace);
+  // Snug flush warm border right along the medallion edge (zero floating gap!)
+  const faceRim = new THREE.Mesh(new THREE.TorusGeometry(0.246, 0.014, 12, 36), skinMat);
+  faceRim.position.set(0, 0.01, -0.284);
+  head.add(faceRim);
+  void eyeMat;
+  void whiteMat;
+  void cheekMat;
 
   // Rose-pink knitted beanie cap! (perched high enough so her joyful smiling eyes shine clearly)
   const beanieDome = new THREE.Mesh(new THREE.SphereGeometry(0.315, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.56), beanieMat);
@@ -220,10 +198,8 @@ export function buildHeroCharacter(textures: GameTextureSet): HeroRig {
   beanieBrim.castShadow = true;
   head.add(beanieBrim);
 
-  // Cute nose + warm expression
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), skinMat);
-  nose.position.set(0, -0.04, -0.275);
-  head.add(nose);
+  // Hide separate cartoon nose under real photo face
+  head.userData.hasRealPhoto = true;
 
   // Two cute front hair clips on the beanie (exactly like the photo: mint leaf clip + orange carrot clip!)
   const mintClip = new THREE.Mesh(
@@ -459,21 +435,18 @@ export function buildGuardCharacter(textures: GameTextureSet): GuardRig {
   face.scale.set(0.96, 1.0, 0.95);
   headGroup.add(face);
 
-  // Warm eyes, rosy cheeks, tiny nose pin sparkle, gentle smile (facing -Z toward Babu)
-  for (const sx of [-0.085, 0.085]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
-    eye.position.set(sx, 0.01, -0.285);
-    headGroup.add(eye);
-
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), cheekMat);
-    cheek.position.set(sx * 1.65, -0.045, -0.245);
-    cheek.scale.set(1.2, 0.6, 0.4);
-    headGroup.add(cheek);
-  }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 8, 12, Math.PI), lipMat);
-  smile.position.set(0, -0.075, -0.27);
-  smile.rotation.z = Math.PI;
-  headGroup.add(smile);
+  // Genuine real photo face of Mother seated flush inside her golden hijab (-Z facing Babu)
+  const momPhotoMat = new THREE.MeshBasicMaterial({ map: textures.momFace });
+  const momPhoto = new THREE.Mesh(new THREE.CircleGeometry(0.236, 36), momPhotoMat);
+  momPhoto.position.set(0, 0.0, -0.306);
+  momPhoto.rotation.y = Math.PI;
+  headGroup.add(momPhoto);
+  const momRim = new THREE.Mesh(new THREE.TorusGeometry(0.236, 0.016, 12, 36), hijabMat);
+  momRim.position.set(0, 0.0, -0.305);
+  headGroup.add(momRim);
+  void eyeMat;
+  void cheekMat;
+  void lipMat;
 
   // Ochre sleeves with ruffled black inner cuffs & silver watch on left wrist
   const makeArm = (side: -1 | 1) => {
@@ -528,13 +501,12 @@ export function buildGuardCharacter(textures: GameTextureSet): GuardRig {
 }
 
 /**
- * Builds obstacles matching the winter holiday screenshots:
- * - holiday tram (crimson red + forest green trim + glowing blue glass + snow cap)
- * - freight boxcar (ribbed slate-grey steel + snow dust)
- * - ramp train (holiday tram with snowy climbable front ramp)
- * - low striped construction barricade
- * - high overhead gantry sign with hanging icicles
- * - hexagonal icy blue floating ice floe
+ * Builds Barishal-to-Betagi Bangladesh road, village & river obstacles:
+ * - low_barrier: broken mud pothole / crack on dirt road or road hazard to jump over
+ * - high_barrier: bamboo village arch banner to slide under
+ * - ice_floe: wooden Bangladeshi country boat (নৌকা) floating on the river
+ * - train_boxcar: private car / microbus
+ * - train_holiday / train_ramp: colorful Bangladeshi passenger bus (বাস) with optional rear ramp
  */
 export function buildObstacleMesh(
   kind: ObstacleKind,
@@ -543,250 +515,310 @@ export function buildObstacleMesh(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  const snowMat = new THREE.MeshStandardMaterial({ color: 0xe6f5ff, roughness: 0.92, metalness: 0.0 });
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x2a313c, roughness: 0.45, metalness: 0.65 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.72, metalness: 0.25 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd0d8e0, roughness: 0.3, metalness: 0.72 });
 
   if (kind === 'low_barrier') {
+    // Broken muddy pothole / ditch on road (ভাঙ্গা রাস্তা / গর্ত) with caution cones so 4-year-olds see it clearly!
+    const mudRimMat = new THREE.MeshStandardMaterial({ color: 0x6f4a28, roughness: 0.94 });
+    const pitMat = new THREE.MeshStandardMaterial({ color: 0x2e2115, roughness: 0.85 });
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x4f7882,
+      roughness: 0.18,
+      metalness: 0.25,
+    });
+    const bambooMat = new THREE.MeshStandardMaterial({ color: 0xc29e4f, roughness: 0.78 });
     const stripeMat = new THREE.MeshStandardMaterial({
       map: textures.hazardStripe,
       color: 0xffffff,
       roughness: 0.55,
     });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x2a456e, roughness: 0.48, metalness: 0.2 });
 
-    const board = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.56, 0.16), stripeMat);
-    board.position.y = 0.82;
-    board.castShadow = true;
-    g.add(board);
+    // Cracked raised mud ridge around the ditch
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.32, 0.22, 10), mudRimMat);
+    rim.scale.set(1.05, 1, 0.62);
+    rim.position.y = 0.08;
+    rim.receiveShadow = true;
+    g.add(rim);
 
-    const topSnow = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.1, 0.2), snowMat);
-    topSnow.position.y = 1.12;
-    g.add(topSnow);
+    // Dark broken pit + rainwater glint inside
+    const pit = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.24, 10), pitMat);
+    pit.scale.set(1.02, 1, 0.56);
+    pit.position.y = 0.09;
+    g.add(pit);
 
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.76, 12), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.scale.set(1.02, 0.58, 1);
+    puddle.position.y = 0.215;
+    g.add(puddle);
+
+    // Low bright caution rail behind the ditch (clearly signals "jump over!")
+    const warnBar = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.28, 0.12), stripeMat);
+    warnBar.position.set(0, 0.62, -0.32);
+    warnBar.castShadow = true;
+    g.add(warnBar);
     for (const sx of [-0.95, 0.95]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.16), postMat);
-      leg.position.set(sx, 0.52, 0);
-      leg.castShadow = true;
-      g.add(leg);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.72), postMat);
-      foot.position.set(sx, 0.06, 0);
-      g.add(foot);
+      const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.85, 8), bambooMat);
+      stake.position.set(sx, 0.42, -0.32);
+      g.add(stake);
     }
     return g;
   }
 
   if (kind === 'high_barrier') {
-    const stripeMat = new THREE.MeshStandardMaterial({
-      map: textures.hazardStripe,
-      color: 0xffffff,
-      roughness: 0.5,
-    });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xbd533b, roughness: 0.55 });
-    const iceMat = new THREE.MeshStandardMaterial({
-      color: 0x8de0ff,
-      roughness: 0.16,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.86,
-    });
+    // Festive Bangladeshi village bamboo arch (বাঁশের তোরণ) with red/green cloth banner
+    const bambooMat = new THREE.MeshStandardMaterial({ color: 0xb99445, roughness: 0.78 });
+    const greenCloth = new THREE.MeshStandardMaterial({ color: 0x0f7a43, roughness: 0.8 });
+    const redCloth = new THREE.MeshStandardMaterial({ color: 0xd92b3a, roughness: 0.75 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd038, roughness: 0.4 });
 
-    for (const sx of [-1.18, 1.18]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.58, 0.18), postMat);
-      post.position.set(sx, 1.29, 0);
-      post.castShadow = true;
-      g.add(post);
+    for (const sx of [-1.22, 1.22]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.7, 10), bambooMat);
+      pole.position.set(sx, 1.35, 0);
+      pole.castShadow = true;
+      g.add(pole);
     }
-    const board = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.96, 0.24), stripeMat);
-    board.position.y = 1.92;
-    board.castShadow = true;
-    g.add(board);
+    // Cross bamboo beam
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 2.75, 8), bambooMat);
+    beam.rotation.z = Math.PI / 2;
+    beam.position.y = 2.48;
+    g.add(beam);
 
-    const snowCap = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.18, 0.3), snowMat);
-    snowCap.position.y = 2.46;
-    g.add(snowCap);
-
-    // Cute hanging icicles along the bottom edge (leaves generous clear room for smooth sliding!)
-    for (let i = -3; i <= 3; i++) {
-      const h = 0.24 + Math.abs(i % 2) * 0.12;
-      const icicle = new THREE.Mesh(new THREE.ConeGeometry(0.06, h, 8), iceMat);
-      icicle.rotation.x = Math.PI;
-      icicle.position.set(i * 0.32, 1.44 - h * 0.5, 0.08);
-      g.add(icicle);
+    // Red-green Bangladesh village welcome banner (leaves generous clear room for sliding underneath!)
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.92, 0.12), greenCloth);
+    banner.position.y = 1.92;
+    banner.castShadow = true;
+    g.add(banner);
+    const redCircle = new THREE.Mesh(new THREE.CircleGeometry(0.28, 16), redCloth);
+    redCircle.position.set(0, 1.92, 0.07);
+    g.add(redCircle);
+    const redCircleBack = redCircle.clone();
+    redCircleBack.rotation.y = Math.PI;
+    redCircleBack.position.z = -0.07;
+    g.add(redCircleBack);
+    for (const fx of [-0.9, -0.45, 0.45, 0.9]) {
+      const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 6), goldMat);
+      tassel.rotation.x = Math.PI;
+      tassel.position.set(fx, 1.38, 0.02);
+      g.add(tassel);
     }
     return g;
   }
 
   if (kind === 'ice_floe') {
-    const iceSideMat = new THREE.MeshStandardMaterial({
-      color: 0x5cc5f0,
-      roughness: 0.2,
-      metalness: 0.12,
-    });
-    const floeBase = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.24, 0.32, 6), iceSideMat);
-    floeBase.scale.set(1.05, 1, Math.max(1.2, length * 0.25));
-    floeBase.position.y = -0.02;
-    floeBase.receiveShadow = true;
-    g.add(floeBase);
+    // Traditional wooden Bangladeshi country boat (নৌকা) floating in the river!
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x6e4320, roughness: 0.78 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0xa6733c, roughness: 0.72 });
+    const redTrim = new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.55 });
+    const greenTrim = new THREE.MeshStandardMaterial({ color: 0x168042, roughness: 0.55 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xd4a95a, roughness: 0.85 });
 
-    const floeTop = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.12, 0.14, 6), snowMat);
-    floeTop.scale.set(1.04, 1, Math.max(1.18, length * 0.24));
-    floeTop.position.y = 0.18;
-    floeTop.receiveShadow = true;
-    g.add(floeTop);
+    const boatLen = Math.max(5.8, length * 0.92);
+    // Wide stable wooden hull so kids easily jump onto & ride across the river
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.42, boatLen), hullMat);
+    hull.position.y = 0.05;
+    hull.receiveShadow = true;
+    g.add(hull);
+
+    // Flat wooden plank deck
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.14, boatLen - 0.5), deckMat);
+    deck.position.y = 0.24;
+    deck.receiveShadow = true;
+    g.add(deck);
+
+    // Pointed curved prow & stern
+    for (const dir of [-1, 1]) {
+      const prow = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.25, 4), hullMat);
+      prow.rotation.y = Math.PI / 4;
+      prow.rotation.x = dir * (Math.PI / 2 - 0.18);
+      prow.scale.set(1.0, 1.0, 0.34);
+      prow.position.set(0, 0.28, dir * (boatLen * 0.5 + 0.36));
+      g.add(prow);
+    }
+
+    // Colorful painted gunwale stripes along both sides
+    for (const sx of [-1.2, 1.2]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, boatLen - 0.2), sx < 0 ? redTrim : greenTrim);
+      stripe.position.set(sx, 0.22, 0);
+      g.add(stripe);
+    }
+
+    // Cute low arched bamboo canopy (ছই) at the boat edge leaving deck wide open to stand & jump!
+    const canopy = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.86, 0.86, 1.9, 14, 1, true, 0, Math.PI),
+      canopyMat
+    );
+    canopy.rotation.z = Math.PI / 2;
+    canopy.rotation.y = Math.PI / 2;
+    canopy.scale.set(1, 0.52, 0.65);
+    canopy.position.set(0, 0.3, -boatLen * 0.25);
+    g.add(canopy);
     return g;
   }
 
   if (kind === 'train_boxcar') {
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x677582, roughness: 0.56, metalness: 0.38 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x45505b, roughness: 0.45, metalness: 0.45 });
+    // Colorful Bangladeshi Private Car / Microbus (গাড়ি)
+    const bodyColors = [0xd9383a, 0x1e78b4, 0xf2b02c, 0x268c5b];
+    const bodyColor = bodyColors[Math.floor(Math.abs(length * 3)) % bodyColors.length];
+    const carMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.34, metalness: 0.25 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x3b8ec4, roughness: 0.14, metalness: 0.45 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3a8,
+      emissive: 0xffd23f,
+      emissiveIntensity: 0.55,
+    });
+    const bumperMat = new THREE.MeshStandardMaterial({ color: 0x2d333b, roughness: 0.55, metalness: 0.4 });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.26, 2.75, length), metalMat);
-    body.position.y = 1.68;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
+    const carLen = Math.min(6.4, Math.max(4.6, length * 0.72));
+    // Lower chassis
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(2.12, 1.05, carLen), carMat);
+    lower.position.y = 0.85;
+    lower.castShadow = true;
+    lower.receiveShadow = true;
+    g.add(lower);
 
-    // Ribbed end door panels (matches screenshots 1 & 2)
-    for (const faceZ of [length * 0.5 + 0.04, -length * 0.5 - 0.04]) {
-      for (const ry of [0.85, 1.55, 2.25]) {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.08), trimMat);
-        rib.position.set(0, ry, faceZ);
-        g.add(rib);
-      }
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.8, 0.1), trimMat);
-      frame.position.set(0, 1.68, faceZ * 0.99);
-      g.add(frame);
+    // Cabin / greenhouse
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.92, carLen * 0.68), carMat);
+    cabin.position.set(0, 1.78, -0.2);
+    cabin.castShadow = true;
+    g.add(cabin);
+
+    // Windshield & side windows
+    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.68, 0.08), glassMat);
+    frontGlass.position.set(0, 1.78, carLen * 0.34 - 0.18);
+    g.add(frontGlass);
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.62, carLen * 0.56), glassMat);
+    sideGlass.position.set(0, 1.78, -0.2);
+    g.add(sideGlass);
+
+    // Headlights & bumpers
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.24, 0.24), bumperMat);
+    bumper.position.set(0, 0.42, carLen * 0.5);
+    g.add(bumper);
+    for (const hx of [-0.68, 0.68]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.12), lampMat);
+      lamp.position.set(hx, 0.86, carLen * 0.52);
+      g.add(lamp);
     }
 
-    // Side structural posts
-    for (const sz of [-length * 0.35, 0, length * 0.35]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(2.34, 2.76, 0.22), trimMat);
-      post.position.set(0, 1.68, sz);
-      g.add(post);
-    }
-
-    // Roof snow cap
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.18, length + 0.15), trimMat);
-    roof.position.y = 3.06;
-    g.add(roof);
-    const snowCap = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.24, length * 0.92), snowMat);
-    snowCap.position.y = 3.22;
-    g.add(snowCap);
-
-    // Undercarriage wheels
-    for (const wz of [-length * 0.35, length * 0.35]) {
-      for (const wx of [-0.96, 0.96]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 12), wheelMat);
+    // 4 rubber tires with silver rims
+    for (const wz of [-carLen * 0.32, carLen * 0.32]) {
+      for (const wx of [-0.98, 0.98]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 14), wheelMat);
         w.rotation.z = Math.PI / 2;
-        w.position.set(wx, 0.32, wz);
+        w.position.set(wx, 0.38, wz);
         g.add(w);
+        const r = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 10), rimMat);
+        r.rotation.z = Math.PI / 2;
+        r.position.set(wx, 0.38, wz);
+        g.add(r);
       }
     }
     return g;
   }
 
-  // Holiday crimson-and-green tram (used for both 'train_holiday' and 'train_ramp')
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xcc2b24, roughness: 0.42, metalness: 0.12 });
-  const greenMat = new THREE.MeshStandardMaterial({ color: 0x168042, roughness: 0.48, metalness: 0.08 });
+  // Authentic colorful Bangladeshi Highway Passenger Bus (বাস - Barishal to Betagi!)
+  const greenMat = new THREE.MeshStandardMaterial({ color: 0x0f7e43, roughness: 0.38, metalness: 0.18 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xd62d2f, roughness: 0.42, metalness: 0.15 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf7c625, roughness: 0.36, metalness: 0.2 });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x3baae8,
-    roughness: 0.16,
-    metalness: 0.28,
-    emissive: 0x104c80,
-    emissiveIntensity: 0.18,
+    color: 0x2c83b8,
+    roughness: 0.14,
+    metalness: 0.42,
   });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf5ab16, roughness: 0.28, metalness: 0.72 });
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x3b444e, roughness: 0.5, metalness: 0.65 });
   const lightMat = new THREE.MeshStandardMaterial({
     color: 0xfff3a8,
     emissive: 0xffd23f,
     emissiveIntensity: 0.65,
   });
 
-  const mainLen = kind === 'train_ramp' ? length - 4.0 : length;
-  const bodyCenterZ = kind === 'train_ramp' ? -2.0 : 0;
+  const mainLen = kind === 'train_ramp' ? length - 3.8 : length;
+  const bodyCenterZ = kind === 'train_ramp' ? -1.9 : 0;
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.7, mainLen), redMat);
-  hull.position.set(0, 1.65, bodyCenterZ);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.34, 2.72, mainLen), greenMat);
+  hull.position.set(0, 1.68, bodyCenterZ);
   hull.castShadow = true;
   hull.receiveShadow = true;
   g.add(hull);
 
-  // Lower forest-green festive skirt trim
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.56, mainLen + 0.08), greenMat);
-  skirt.position.set(0, 0.55, bodyCenterZ);
+  // Classic red lower skirt & golden highway speed stripe
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.68, mainLen + 0.08), redMat);
+  skirt.position.set(0, 0.64, bodyCenterZ);
   g.add(skirt);
 
-  // Gold horizontal stripe
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.12, mainLen + 0.12), goldMat);
-  stripe.position.set(0, 0.96, bodyCenterZ);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, mainLen + 0.12), yellowMat);
+  stripe.position.set(0, 1.06, bodyCenterZ);
   g.add(stripe);
 
-  // Side glowing blue windows
-  const winCount = Math.max(2, Math.floor(mainLen / 2.8));
+  // Side passenger windows
+  const winCount = Math.max(2, Math.floor(mainLen / 2.6));
   for (let i = 0; i < winCount; i++) {
-    const wz = bodyCenterZ - mainLen * 0.36 + i * (mainLen * 0.72 / Math.max(1, winCount - 1));
-    const win = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.85, 1.4), glassMat);
-    win.position.set(0, 1.88, wz);
+    const wz = bodyCenterZ - mainLen * 0.36 + i * ((mainLen * 0.72) / Math.max(1, winCount - 1));
+    const win = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.88, 1.38), glassMat);
+    win.position.set(0, 1.98, wz);
     g.add(win);
   }
 
-  // Front windshield face (+Z facing player!)
+  // Front panoramic windshield (+Z facing Babu!)
   const frontZ = bodyCenterZ + mainLen * 0.5;
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.94, 1.12, 0.12), glassMat);
-  windshield.position.set(0, 1.92, frontZ + 0.04);
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.04, 1.15, 0.12), glassMat);
+  windshield.position.set(0, 2.02, frontZ + 0.04);
   g.add(windshield);
-  const divider = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.16, 0.15), wheelMat);
-  divider.position.set(0, 1.92, frontZ + 0.05);
+  const divider = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.18, 0.15), wheelMat);
+  divider.position.set(0, 2.02, frontZ + 0.05);
   g.add(divider);
 
-  // Crown badge above windshield
-  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 6), goldMat);
-  badge.rotation.x = Math.PI / 2;
-  badge.position.set(0, 2.66, frontZ + 0.06);
-  g.add(badge);
+  // Yellow destination board above windshield
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.28, 0.08), yellowMat);
+  board.position.set(0, 2.75, frontZ + 0.06);
+  g.add(board);
 
   // Headlights
-  for (const hx of [-0.74, 0.74]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.12), lightMat);
-    lamp.position.set(hx, 0.96, frontZ + 0.07);
+  for (const hx of [-0.76, 0.76]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.12), lightMat);
+    lamp.position.set(hx, 0.92, frontZ + 0.07);
     g.add(lamp);
   }
 
-  // Puffy light-blue-white snow cap on roof (matches screenshot 3!)
-  const snowRoof = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.36, mainLen - 0.1), snowMat);
-  snowRoof.position.set(0, 3.06, bodyCenterZ);
-  g.add(snowRoof);
-  const snowMound = new THREE.Mesh(new THREE.SphereGeometry(1.18, 12, 8), snowMat);
-  snowMound.scale.set(1.02, 0.42, mainLen * 0.44);
-  snowMound.position.set(0, 3.12, bodyCenterZ);
-  g.add(snowMound);
+  // Roof luggage rack
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, mainLen - 0.1), yellowMat);
+  roof.position.set(0, 3.06, bodyCenterZ);
+  g.add(roof);
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, mainLen * 0.72), rackMat);
+  rack.position.set(0, 3.22, bodyCenterZ);
+  g.add(rack);
 
-  // Undercarriage wheels
+  // Bus tires
   for (const wz of [bodyCenterZ - mainLen * 0.34, bodyCenterZ + mainLen * 0.34]) {
-    for (const wx of [-0.98, 0.98]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 12), wheelMat);
+    for (const wx of [-1.02, 1.02]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.24, 14), wheelMat);
       w.rotation.z = Math.PI / 2;
-      w.position.set(wx, 0.32, wz);
+      w.position.set(wx, 0.42, wz);
       g.add(w);
+      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10), rimMat);
+      r.rotation.z = Math.PI / 2;
+      r.position.set(wx, 0.42, wz);
+      g.add(r);
     }
   }
 
-  // Climbable snowy ramp on front edge for 'train_ramp'
+  // Wooden ramp on front edge for 'train_ramp'
   if (kind === 'train_ramp') {
     const rampLen = 4.2;
     const rampHeight = 3.05;
     const diagLen = Math.hypot(rampLen, rampHeight);
     const angle = Math.atan2(rampHeight, rampLen);
-    const rampMat = new THREE.MeshStandardMaterial({ color: 0xc88a45, roughness: 0.52 });
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0xb67b36, roughness: 0.65 });
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.24, diagLen), rampMat);
     ramp.position.set(0, rampHeight * 0.5 - 0.08, frontZ + rampLen * 0.5 - 0.08);
     ramp.rotation.x = angle;
     ramp.receiveShadow = true;
     g.add(ramp);
 
-    // Side rails on ramp
     for (const sx of [-1.08, 1.08]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, diagLen), greenMat);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, diagLen), yellowMat);
       rail.position.set(sx, rampHeight * 0.5 + 0.08, frontZ + rampLen * 0.5 - 0.08);
       rail.rotation.x = angle;
       g.add(rail);
@@ -901,7 +933,7 @@ export function buildPickupMesh(kind: PickupKind): THREE.Group {
 }
 
 /**
- * Holiday winter building with snow roof, awning, warm/cool windows & festive trim.
+ * Bangladeshi roadside tin-roof shop/house (টিনের ঘর / বাজারের দোকান) along Barishal–Betagi highway.
  */
 export function buildHolidayBuilding(
   seed: number,
@@ -909,167 +941,374 @@ export function buildHolidayBuilding(
   textures: GameTextureSet
 ): THREE.Group {
   const g = new THREE.Group();
-  // Holiday winter building with snow roof, awning, warm/cool windows & festive trim.
-  const palette = [0xb85842, 0x3b7f8c, 0x725d8f, 0xa85560, 0xc2773e];
-  const color = palette[seed % palette.length];
-  const height = 7.5 + (seed % 4) * 2.4;
-  const width = 5.4;
-  const depth = 7.4;
+  const wallPalette = [0xf2dfc2, 0xe8d0a8, 0xd8ebe2, 0xf5e8d2, 0xdbe6f0];
+  const tinPalette = [0x2a6999, 0x9e322e, 0x1b7a4b, 0x5c7080];
+  const awningPalette = [0xd63638, 0x157d47, 0x1f6fb8, 0xd9861a];
+  const color = wallPalette[seed % wallPalette.length];
+  const tinColor = tinPalette[seed % tinPalette.length];
+  const awningColor = awningPalette[seed % awningPalette.length];
+  const height = 3.8 + (seed % 3) * 1.4;
+  const width = 4.8;
+  const depth = 6.8;
 
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: seed % 2 === 0 ? textures.windowFacadeWarm : textures.windowFacadeCool,
-    color: 0xffffff,
-    roughness: 0.82,
-  });
-  const solidMat = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0xd9eeff, roughness: 0.92 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xffe8c7, roughness: 0.75 });
-  const greenMat = new THREE.MeshStandardMaterial({ color: 0x15703e, roughness: 0.78 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xc42727, roughness: 0.58 });
+  const wallMat = new THREE.MeshStandardMaterial({ color, roughness: 0.88 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x6b4322, roughness: 0.82 });
+  const tinMat = new THREE.MeshStandardMaterial({ color: tinColor, roughness: 0.45, metalness: 0.45 });
+  const awningMat = new THREE.MeshStandardMaterial({ color: awningColor, roughness: 0.72 });
+  void textures;
 
-  // Main building block
-  const block = new THREE.Mesh(
-    new THREE.BoxGeometry(width, height, depth),
-    [
-      side === -1 ? wallMat : solidMat, // +X
-      side === 1 ? wallMat : solidMat,  // -X
-      solidMat,
-      solidMat,
-      solidMat,
-      solidMat,
-    ]
-  );
+  const block = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), wallMat);
   block.position.y = height * 0.5;
   block.receiveShadow = true;
   g.add(block);
 
-  // Storefront awning facing track (tucked cleanly so it never clips trees)
-  const awningX = side === -1 ? width * 0.5 + 0.38 : -(width * 0.5 + 0.38);
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.26, depth - 1.1), greenMat);
-  awning.position.set(awningX, 3.25, 0);
-  awning.rotation.z = side === -1 ? -0.25 : 0.25;
+  // Sloped corrugated tin roof (চালার ঘর!)
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(width * 0.68, 0.16, depth + 0.6), tinMat);
+  roofL.position.set(-width * 0.24, height + 0.68, 0);
+  roofL.rotation.z = 0.42;
+  g.add(roofL);
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(width * 0.68, 0.16, depth + 0.6), tinMat);
+  roofR.position.set(width * 0.24, height + 0.68, 0);
+  roofR.rotation.z = -0.42;
+  g.add(roofR);
+
+  // Shop awning facing the road
+  const faceX = side === -1 ? width * 0.5 : -width * 0.5;
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, depth - 0.8), awningMat);
+  awning.position.set(faceX + (side === -1 ? 0.5 : -0.5), 2.55, 0);
+  awning.rotation.z = side === -1 ? -0.28 : 0.28;
   g.add(awning);
 
-  // Cornice + puffy snow cap on roof
-  const cornice = new THREE.Mesh(new THREE.BoxGeometry(width + 0.5, 0.48, depth + 0.45), trimMat);
-  cornice.position.y = height + 0.2;
-  g.add(cornice);
-  const snow = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.55, depth + 0.35), roofMat);
-  snow.position.y = height + 0.62;
-  g.add(snow);
-
-  // Holiday wreath on storefront
-  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.12, 8, 12), greenMat);
-  wreath.rotation.y = Math.PI / 2;
-  wreath.position.set(side === -1 ? width * 0.5 + 0.12 : -(width * 0.5 + 0.12), 4.45, 0);
-  g.add(wreath);
-  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.28), redMat);
-  bow.position.set(side === -1 ? width * 0.5 + 0.22 : -(width * 0.5 + 0.22), 4.9, 0);
-  g.add(bow);
-
+  // Wooden shop shutter doors facing road
+  for (const dz of [-1.45, 1.45]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.0, 1.8), doorMat);
+    door.position.set(faceX + (side === -1 ? 0.05 : -0.05), 1.0, dz);
+    g.add(door);
+  }
   return g;
 }
 
+/**
+ * Tall lush tropical Bangladeshi coconut / palm tree (নারকেল গাছ)!
+ */
 export function buildChristmasTree(): THREE.Group {
   const g = new THREE.Group();
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x57331a, roughness: 0.92 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x137a3f, roughness: 0.82 });
-  const snowMat = new THREE.MeshStandardMaterial({ color: 0xdff1ff, roughness: 0.92 });
-  const starMat = new THREE.MeshStandardMaterial({
-    color: 0xffc414,
-    emissive: 0xbf7d00,
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
-    metalness: 0.72,
-  });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5d3f, roughness: 0.92 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2c8c2e, roughness: 0.78 });
+  const darkLeafMat = new THREE.MeshStandardMaterial({ color: 0x1f6b24, roughness: 0.82 });
+  const nutMat = new THREE.MeshStandardMaterial({ color: 0x78a82e, roughness: 0.62 });
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 8), trunkMat);
-  trunk.position.y = 0.45;
-  g.add(trunk);
-
-  const tiers = [
-    { y: 1.5, r: 1.25, h: 1.6 },
-    { y: 2.55, r: 0.98, h: 1.4 },
-    { y: 3.45, r: 0.68, h: 1.15 },
-  ];
-  for (const t of tiers) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 16), leafMat);
-    cone.position.y = t.y;
-    cone.castShadow = true;
-    g.add(cone);
-
-    const snow = new THREE.Mesh(new THREE.ConeGeometry(t.r * 0.72, t.h * 0.36, 16), snowMat);
-    snow.position.y = t.y + t.h * 0.34;
-    g.add(snow);
-  }
-
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), starMat);
-  star.position.y = 4.24;
-  g.add(star);
-
-  // Colorful glossy ornaments & glowing fairy bulbs
-  const ornColors = [0xff3b52, 0xffd226, 0x3dc4ff, 0xff9f1a];
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const mat = new THREE.MeshStandardMaterial({
-      color: ornColors[i % ornColors.length],
-      emissive: ornColors[i % ornColors.length],
-      emissiveIntensity: i % 2 === 0 ? 0.32 : 0.08,
-      roughness: 0.2,
-      metalness: 0.48,
-    });
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), mat);
-    const tierY = i % 3 === 0 ? 1.38 : i % 3 === 1 ? 2.28 : 3.05;
-    const rad = i % 3 === 0 ? 0.96 : i % 3 === 1 ? 0.74 : 0.5;
-    ball.position.set(Math.cos(a) * rad, tierY, Math.sin(a) * rad);
-    g.add(ball);
-  }
-
-  // Cute wrapped holiday gift boxes nestled at the tree base!
-  const giftSpecs = [
-    { x: 0.55, z: 0.62, s: 0.46, color: 0xe83b4c, ribbon: 0xffd23f },
-    { x: -0.58, z: 0.52, s: 0.38, color: 0x2d9be8, ribbon: 0xfff5e0 },
-  ];
-  for (const gs of giftSpecs) {
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(gs.s, gs.s * 0.85, gs.s),
-      new THREE.MeshStandardMaterial({ color: gs.color, roughness: 0.42 })
-    );
-    box.position.set(gs.x, gs.s * 0.425, gs.z);
-    box.castShadow = true;
-    g.add(box);
-    const rib = new THREE.Mesh(
-      new THREE.BoxGeometry(gs.s + 0.04, gs.s * 0.89, 0.08),
-      new THREE.MeshStandardMaterial({ color: gs.ribbon, roughness: 0.3, metalness: 0.4 })
-    );
-    rib.position.set(gs.x, gs.s * 0.425, gs.z);
-    g.add(rib);
-  }
-
-  return g;
-}
-
-export function buildCandyCanePost(): THREE.Group {
-  const g = new THREE.Group();
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xe63535, roughness: 0.38 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfefefe, roughness: 0.35 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xffce30, roughness: 0.3, metalness: 0.6 });
-
+  // Slightly curving segmented coconut trunk
   for (let i = 0; i < 6; i++) {
     const seg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.38, 10),
-      i % 2 === 0 ? redMat : whiteMat
+      new THREE.CylinderGeometry(0.24 - i * 0.015, 0.28 - i * 0.015, 1.15, 10),
+      trunkMat
     );
-    seg.position.y = 0.19 + i * 0.38;
+    seg.position.set(Math.sin(i * 0.35) * 0.22, 0.55 + i * 1.05, 0);
+    seg.rotation.z = -Math.cos(i * 0.35) * 0.07;
+    seg.castShadow = true;
     g.add(seg);
   }
-  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.125, 8, 12, Math.PI), redMat);
-  hook.position.set(0.32, 2.28, 0);
-  g.add(hook);
 
-  const bow = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.18), goldMat);
-  bow.position.set(0, 1.45, 0.12);
-  g.add(bow);
+  const crownY = 6.7;
+  const crownX = Math.sin(5 * 0.35) * 0.22;
 
+  // Cluster of green coconuts right under the fronds
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const nut = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), nutMat);
+    nut.position.set(crownX + Math.cos(a) * 0.26, crownY - 0.18, Math.sin(a) * 0.26);
+    g.add(nut);
+  }
+
+  // Radiating two-segment arched coconut palm fronds (natural tropical droop!)
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const frondGroup = new THREE.Group();
+    frondGroup.position.set(crownX, crownY + 0.08, 0);
+    frondGroup.rotation.y = a;
+
+    const inner = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.07, 1.55),
+      i % 2 === 0 ? leafMat : darkLeafMat
+    );
+    inner.position.set(0, 0.22, 0.72);
+    inner.rotation.x = -0.28;
+    frondGroup.add(inner);
+
+    const outer = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 1.65, 4),
+      i % 2 === 0 ? darkLeafMat : leafMat
+    );
+    outer.scale.set(1.1, 1.0, 0.16);
+    outer.position.set(0, 0.16, 2.02);
+    outer.rotation.x = Math.PI / 2 + 0.48;
+    frondGroup.add(outer);
+
+    g.add(frondGroup);
+  }
   return g;
 }
+
+/**
+ * Lush green roadside banana plant / bush (কলাগাছ ও সবুজ ঝোপ) along Bangladesh village roads.
+ */
+export function buildCandyCanePost(): THREE.Group {
+  const g = new THREE.Group();
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x5d8f34, roughness: 0.85 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b9e2f, roughness: 0.72 });
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x2f7d2c, roughness: 0.88 });
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.85, 8), stemMat);
+  stem.position.y = 0.92;
+  g.add(stem);
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const lg = new THREE.Group();
+    lg.position.set(0, 1.78, 0);
+    lg.rotation.y = a;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 1.3), leafMat);
+    blade.position.set(0, 0.18, 0.62);
+    blade.rotation.x = -0.24;
+    lg.add(blade);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.92, 4), bushMat);
+    tip.scale.set(1.0, 1.0, 0.14);
+    tip.position.set(0, 0.08, 1.56);
+    tip.rotation.x = Math.PI / 2 + 0.56;
+    lg.add(tip);
+    g.add(lg);
+  }
+
+  const bush = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), bushMat);
+  bush.scale.set(1.25, 0.72, 1.2);
+  bush.position.set(0.42, 0.35, 0.25);
+  g.add(bush);
+  return g;
+}
+
+export interface JuhaRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  contactShadow: THREE.Mesh;
+}
+
+/**
+ * Builds Noha's adorable younger sister Juha (জুহা) from the user's photo:
+ * - Cream corduroy floral pink jacket with dusty-rose placket & hem trim
+ * - Tiny pearl/gold buttons, fluffy dark-brown hair, denim jeans
+ * - Genuine real photo face seated flush inside her cute hair frame!
+ */
+export function buildJuhaCharacter(textures: GameTextureSet): JuhaRig {
+  const root = new THREE.Group();
+  root.scale.setScalar(0.84); // cute little sister beside Noha!
+  const body = new THREE.Group();
+  body.position.y = 0.56;
+  root.add(body);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4ccb0, roughness: 0.72 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x352118, roughness: 0.82 });
+  const hairHighlightMat = new THREE.MeshStandardMaterial({ color: 0x5c3c28, roughness: 0.78 });
+  const jacketMat = new THREE.MeshStandardMaterial({
+    map: textures.juhaJacket,
+    color: 0xffffff,
+    roughness: 0.86,
+  });
+  const roseTrimMat = new THREE.MeshStandardMaterial({ color: 0xc97385, roughness: 0.82 });
+  const pearlMat = new THREE.MeshStandardMaterial({ color: 0xfff5d4, roughness: 0.25, metalness: 0.35 });
+  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x5b6c7a, roughness: 0.78 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xd15c7a, roughness: 0.52 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xf7f7f2, roughness: 0.75 });
+
+  // Soft contact shadow
+  const contactShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.62, 20),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+    })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.03;
+  root.add(contactShadow);
+
+  // Cute flared corduroy floral jacket
+  const coatPts = [
+    new THREE.Vector2(0.01, -0.2),
+    new THREE.Vector2(0.42, -0.2),
+    new THREE.Vector2(0.39, -0.02),
+    new THREE.Vector2(0.3, 0.24),
+    new THREE.Vector2(0.25, 0.46),
+    new THREE.Vector2(0.18, 0.54),
+    new THREE.Vector2(0.01, 0.54),
+  ];
+  const jacket = new THREE.Mesh(new THREE.LatheGeometry(coatPts, 28), jacketMat);
+  jacket.scale.set(1.04, 1.0, 0.84);
+  jacket.castShadow = true;
+  jacket.receiveShadow = true;
+  body.add(jacket);
+
+  // Dusty-rose front center placket & lower hem trim (matching photo!)
+  const placket = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.06), roseTrimMat);
+  placket.position.set(0, 0.14, -0.28);
+  body.add(placket);
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.042, 8, 18), roseTrimMat);
+  hem.rotation.x = Math.PI / 2;
+  hem.scale.set(1.08, 0.88, 1);
+  hem.position.y = -0.18;
+  body.add(hem);
+
+  // Cute pearl/gold buttons on front (-Z)
+  for (const by of [0.36, 0.06]) {
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.028, 10), pearlMat);
+    btn.rotation.x = Math.PI / 2;
+    btn.position.set(0, by, -0.31);
+    body.add(btn);
+  }
+
+  // Collar hood folded softly behind neck
+  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.08, 10, 18), jacketMat);
+  hood.rotation.x = Math.PI / 2;
+  hood.position.y = 0.53;
+  body.add(hood);
+
+  // Head group with fluffy dark brown hair & genuine real photo face
+  const head = new THREE.Group();
+  head.position.y = 0.78;
+  body.add(head);
+
+  const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.265, 28, 24), skinMat);
+  headSphere.scale.set(1, 0.98, 0.92);
+  headSphere.castShadow = true;
+  head.add(headSphere);
+
+  // Fluffy dark brown bob hair crowning & backing head (shifted back so face is 100% clear!)
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.305, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hairCap.position.set(0, 0.08, 0.09);
+  hairCap.scale.set(1.06, 1.0, 0.94);
+  hairCap.castShadow = true;
+  head.add(hairCap);
+
+  // Soft wispy side locks & rear bob curls
+  for (const side of [-1, 1]) {
+    const lock = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), side < 0 ? hairMat : hairHighlightMat);
+    lock.position.set(side * 0.255, -0.04, 0.07);
+    lock.scale.set(0.7, 1.2, 0.85);
+    head.add(lock);
+  }
+  const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), hairMat);
+  backHair.position.set(0, -0.04, 0.14);
+  backHair.scale.set(1.12, 0.95, 0.88);
+  head.add(backHair);
+
+  // Cute tiny hair highlight tuft on top
+  const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.14, 8), hairHighlightMat);
+  tuft.position.set(0.02, 0.34, 0.06);
+  tuft.rotation.z = -0.25;
+  head.add(tuft);
+
+  // Genuine real photo face of Juha seated cleanly in front (-Z front, zero hair clipping!)
+  const juhaPhotoMat = new THREE.MeshBasicMaterial({ map: textures.juhaFace });
+  const juhaPhoto = new THREE.Mesh(new THREE.CircleGeometry(0.244, 36), juhaPhotoMat);
+  juhaPhoto.position.set(0, 0.01, -0.295);
+  juhaPhoto.rotation.y = Math.PI;
+  head.add(juhaPhoto);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.244, 0.014, 12, 36), skinMat);
+  rim.position.set(0, 0.01, -0.293);
+  head.add(rim);
+
+  // Arms with floral sleeves & rose cuffs
+  const buildArm = (side: -1 | 1) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.29, 0.42, 0);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.28, 6, 10), jacketMat);
+    sleeve.position.set(side * 0.04, -0.17, 0);
+    sleeve.rotation.z = side * 0.15;
+    sleeve.castShadow = true;
+    arm.add(sleeve);
+
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.032, 8, 12), roseTrimMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.set(side * 0.07, -0.32, 0);
+    arm.add(cuff);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 10), skinMat);
+    hand.position.set(side * 0.08, -0.39, 0);
+    arm.add(hand);
+    body.add(arm);
+    return arm;
+  };
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+
+  // Legs with cute denim jeans & dusty-pink shoes
+  const buildLeg = (side: -1 | 1) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.14, -0.15, 0);
+    const jean = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.25, 6, 10), jeansMat);
+    jean.position.y = -0.16;
+    jean.castShadow = true;
+    leg.add(jean);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.24), shoeMat);
+    shoe.position.set(0, -0.33, -0.04);
+    leg.add(shoe);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.25), soleMat);
+    sole.position.set(0, -0.38, -0.04);
+    leg.add(sole);
+    body.add(leg);
+    return leg;
+  };
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
+
+  return { root, body, head, leftArm, rightArm, leftLeg, rightLeg, contactShadow };
+}
+
+/**
+ * Giant authentic Bangladesh highway green/gold signboard (সাইনবোর্ড / নেমপ্লেট)
+ * placed along the roadside showing place names & Nana Bari direction in bold Bengali letters.
+ */
+export function buildRoadSignboard(
+  placeIndex: number,
+  side: -1 | 1,
+  textures: GameTextureSet
+): THREE.Group {
+  const g = new THREE.Group();
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xb8c4cc, roughness: 0.42, metalness: 0.65 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x0b4c32, roughness: 0.6, metalness: 0.18 });
+  const tex = textures.roadSignTextures[placeIndex % textures.roadSignTextures.length];
+  const boardMat = new THREE.MeshBasicMaterial({ map: tex });
+
+  // Sturdy twin steel posts planted firmly on the grassy roadside shoulder
+  for (const px of [-1.45, 1.45]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 4.9, 10), postMat);
+    post.position.set(px, 2.45, 0);
+    post.castShadow = true;
+    g.add(post);
+  }
+
+  // Thick reflective highway signboard panel (front + back)
+  const panelBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 0.18), frameMat);
+  panelBack.position.set(0, 4.1, 0);
+  panelBack.castShadow = true;
+  g.add(panelBack);
+
+  const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(4.24, 2.08), boardMat);
+  frontFace.position.set(0, 4.1, 0.1);
+  g.add(frontFace);
+
+  // Subtle inward angle so runners coming from +Z can easily read the huge Bengali letters!
+  g.rotation.y = side === -1 ? 0.22 : -0.22;
+  return g;
+}
+

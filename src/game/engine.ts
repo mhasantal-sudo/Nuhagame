@@ -1,26 +1,32 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GameAudio } from './audio';
+import { KidCommentary } from './commentary';
 import {
   buildCandyCanePost,
   buildChristmasTree,
   buildGuardCharacter,
   buildHeroCharacter,
   buildHolidayBuilding,
+  buildJuhaCharacter,
   buildObstacleMesh,
   buildPickupMesh,
+  buildRoadSignboard,
   type GuardRig,
   type HeroRig,
+  type JuhaRig,
 } from './models';
 import {
   BASE_MULTIPLIER_START,
   clampLane,
+  computeRoadBumpOffset,
   computeScoreIncrement,
   computeSpeed,
   DOUBLE_JUMP_VELOCITY,
   evaluateObstacleCollision,
   FAST_FALL_VELOCITY,
   getEffectiveMultiplier,
+  getNextPlace,
   getPlaceForDistance,
   GRAVITY,
   JUMP_VELOCITY,
@@ -92,20 +98,11 @@ function isSoftwareGlContext(gl: WebGLRenderingContext | WebGL2RenderingContext 
 }
 
 function createSafeRenderer(): THREE.WebGLRenderer {
-  const attempts: THREE.WebGLRendererParameters[] = [
-    { antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false },
-    { antialias: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false },
-    { antialias: false, preserveDrawingBuffer: false },
-  ];
-  let lastError: unknown;
-  for (const opts of attempts) {
-    try {
-      return new THREE.WebGLRenderer(opts);
-    } catch (err) {
-      lastError = err;
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error('WebGL context could not be created');
+  return new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'default',
+    failIfMajorPerformanceCaveat: false,
+  });
 }
 
 export class WinterRunnerEngine {
@@ -120,7 +117,9 @@ export class WinterRunnerEngine {
   private textures: GameTextureSet;
 
   private hero: HeroRig;
+  private juha: JuhaRig;
   private guard: GuardRig;
+  private commentary: KidCommentary;
   private worldGroup = new THREE.Group();
   private chunkVisuals: ChunkVisual[] = [];
   private obstacles: ActiveObstacle[] = [];
@@ -166,6 +165,13 @@ export class WinterRunnerEngine {
   private guardOffsetZ = 2.6;
   private guardTargetOffsetZ = 2.6;
   private guardX = 0;
+  private juhaX = 1.05;
+  private juhaY = 0;
+  private currentGround: GroundKind = 'highway';
+  private lastGroundAnnounced: GroundKind = 'highway';
+  private roadBumpY = 0;
+  private sceneryCounter = 0;
+  private coinStreakCount = 0;
   private newRecord = false;
   private crashReason: 'train' | 'barrier' | 'water' | null = null;
   private toastText: string | null = null;
@@ -184,9 +190,11 @@ export class WinterRunnerEngine {
 
   // Loop management
   private disposed = false;
+  private contextLost = false;
   private frameId = 0;
   private lastFrameTime = 0;
   private resizeObserver: ResizeObserver | null = null;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
   // Touch swipe tracking (triggers immediately on pointermove for instant feel!)
   private touchStartX = 0;
@@ -196,15 +204,12 @@ export class WinterRunnerEngine {
   private lastTapTime = 0;
   private slideCameraDip = 0;
 
-  // Shared geometries/materials for chunks
-  private railMat: THREE.MeshStandardMaterial;
-  private sleeperMat: THREE.MeshStandardMaterial;
-  private sidewalkMat: THREE.MeshStandardMaterial;
-  private snowBankMat: THREE.MeshStandardMaterial;
+  // Shared geometries/materials for Barishal–Betagi road chunks
+  private grassBankMat: THREE.MeshStandardMaterial;
+  private dirtRoadMat: THREE.MeshStandardMaterial;
   private trackBedMat: THREE.MeshStandardMaterial;
   private waterMat: THREE.MeshStandardMaterial;
-  private railGeo: THREE.BoxGeometry;
-  private sleeperGeo: THREE.BoxGeometry;
+  private curbMat: THREE.MeshStandardMaterial;
 
   constructor(container: HTMLElement, onHudUpdate: (hud: HudSnapshot) => void) {
     this.container = container;
@@ -216,7 +221,8 @@ export class WinterRunnerEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2.5));
+    // Cap DPR at 2.0 to prevent VRAM exhaustion & context loss on high-DPI phones/tablets
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -230,35 +236,36 @@ export class WinterRunnerEngine {
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
-    // WebGL context safety
-    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-    });
+    // Properly pause rendering on WebGL context loss & resume on restore so Chromium never blocks the page
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
-    // Bright crisp winter daylight sky & deeper horizon fog
+    // Bright sunny tropical Bangladesh daylight sky & warm lush horizon mist
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x52a1f0);
-    this.scene.fog = new THREE.Fog(0xaed6fb, 40, 140);
+    this.scene.background = new THREE.Color(0x68bcf7);
+    this.scene.fog = new THREE.Fog(0xcfe9e0, 42, 148);
 
-    // Balanced reflection environment (bright highlights on coins & rails without washing out walls!)
+    // Balanced reflection environment (keep render target ref for clean disposal)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.36;
+    this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.34;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(56, width / height, 0.2, 220);
     this.camera.position.set(0.55, 1.95, 4.35);
     this.camera.lookAt(0, 1.18, -0.3);
 
-    // Warm sun + cool winter sky/ground bounce light
-    const hemi = new THREE.HemisphereLight(0xaad6ff, 0x4b5f78, 0.72);
+    // Warm tropical sun + bright sky / lush green ground bounce light
+    const hemi = new THREE.HemisphereLight(0xc8ebff, 0x4d7340, 0.82);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff0d4, 1.42);
-    sun.position.set(16, 26, 18);
+    const sun = new THREE.DirectionalLight(0xfff3d6, 1.52);
+    sun.position.set(16, 28, 18);
     if (!this.isSoftwareGl) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(2048, 2048);
+      // 1024x1024 keeps crisp soft shadows while cutting GPU memory by 4x on phones & WebViews
+      sun.shadow.mapSize.set(1024, 1024);
       sun.shadow.camera.left = -22;
       sun.shadow.camera.right = 22;
       sun.shadow.camera.top = 28;
@@ -270,14 +277,14 @@ export class WinterRunnerEngine {
     }
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x9cd8ff, 0.72);
+    const rim = new THREE.DirectionalLight(0xc4f0df, 0.56);
     rim.position.set(-14, 10, -20);
     this.scene.add(rim);
 
-    // HD Procedural textures (max anisotropy up to 16 for razor-sharp angled rails & track bed!)
+    // HD Procedural textures (max anisotropy for sharp road lanes & dirt road ruts!)
     this.textures = createGameTextures(this.renderer.capabilities.getMaxAnisotropy());
 
-    // HD gradient sky backdrop dome with soft sunlit winter horizon glow
+    // Warm sunny tropical sky backdrop dome
     const skyBackdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(240, 130),
       new THREE.MeshBasicMaterial({ map: this.textures.skyDome, depthWrite: false, fog: false })
@@ -285,77 +292,88 @@ export class WinterRunnerEngine {
     skyBackdrop.position.set(0, 38, -142);
     this.scene.add(skyBackdrop);
 
-    // Shared track materials
-    this.railMat = new THREE.MeshStandardMaterial({
-      color: 0xb6d2ea,
-      roughness: 0.24,
-      metalness: 0.85,
-    });
-    this.sleeperMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3f26,
-      roughness: 0.9,
+    // Shared road, dirt path, grass embankment, and Bengal river materials
+    this.grassBankMat = new THREE.MeshStandardMaterial({
+      map: this.textures.grassBank,
+      color: 0xffffff,
+      roughness: 0.94,
       metalness: 0.0,
     });
-    this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0xbdd1e0,
-      roughness: 0.9,
+    this.dirtRoadMat = new THREE.MeshStandardMaterial({
+      map: this.textures.dirtRoad,
+      color: 0xffffff,
+      roughness: 0.96,
       metalness: 0.0,
     });
-    this.snowBankMat = new THREE.MeshStandardMaterial({
-      color: 0xdff1ff,
-      roughness: 0.95,
+    this.curbMat = new THREE.MeshStandardMaterial({
+      color: 0x7c8f5e,
+      roughness: 0.92,
       metalness: 0.0,
     });
     this.trackBedMat = new THREE.MeshStandardMaterial({
       map: this.textures.trackBed,
       color: 0xffffff,
-      roughness: 0.9,
+      roughness: 0.88,
       metalness: 0.0,
     });
     this.waterMat = new THREE.MeshStandardMaterial({
       map: this.textures.canalWater,
       color: 0xffffff,
-      roughness: 0.16,
-      metalness: 0.15,
-      emissive: 0x0b4c7a,
-      emissiveIntensity: 0.18,
+      roughness: 0.14,
+      metalness: 0.12,
+      emissive: 0x0d5466,
+      emissiveIntensity: 0.16,
     });
-    this.railGeo = new THREE.BoxGeometry(0.14, 0.14, 1);
-    this.sleeperGeo = new THREE.BoxGeometry(1.88, 0.1, 0.34);
 
-    // Distant silhouette winter skyline
+    // Distant lush green Bengal tree line silhouette
     this.buildSkyline();
     this.scene.add(this.skylineGroup);
 
     // Dynamic scrolling world group
     this.scene.add(this.worldGroup);
 
-    // Hero character (the adorable child from the photo!)
+    // Playful Bengali kid-voice commentary (plays via unlocked Web Audio + ducks background music!)
+    this.commentary = new KidCommentary(
+      (speaking) => {
+        this.audio.setMusicDuck(speaking);
+      },
+      {
+        playWavBase64: (b64, onEnd) => this.audio.playVoiceBase64(b64, { volume: 1.0, onEnd }),
+        stopWav: () => this.audio.stopVoice(),
+      }
+    );
+
+    // Hero character (Noha with genuine real photo face!)
     this.hero = buildHeroCharacter(this.textures);
     this.scene.add(this.hero.root);
 
-    // Chasing blue-uniformed inspector/guard
+    // Cute little sister companion (Juha with genuine real photo face!)
+    this.juha = buildJuhaCharacter(this.textures);
+    this.scene.add(this.juha.root);
+
+    // Chasing Mother (আম্মু with genuine real photo face!)
     this.guard = buildGuardCharacter(this.textures);
     this.scene.add(this.guard.root);
 
-    // Falling snow particles
-    const snowCount = 190;
-    this.snowPositions = new Float32Array(snowCount * 3);
-    for (let i = 0; i < snowCount; i++) {
-      this.snowPositions[i * 3] = (Math.random() - 0.5) * 38;
-      this.snowPositions[i * 3 + 1] = Math.random() * 18;
-      this.snowPositions[i * 3 + 2] = -Math.random() * 58 + 10;
+    // Subtle warm sunlit floating dust/pollen motes (tropical daylight vibe, NO falling snow!)
+    const moteCount = 90;
+    this.snowPositions = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      this.snowPositions[i * 3] = (Math.random() - 0.5) * 34;
+      this.snowPositions[i * 3 + 1] = 1 + Math.random() * 11;
+      this.snowPositions[i * 3 + 2] = -Math.random() * 54 + 8;
     }
-    const snowGeo = new THREE.BufferGeometry();
-    snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
-    const snowMat = new THREE.PointsMaterial({
-      color: 0xffffff,
-      size: 0.28,
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xfff6cf,
+      size: 0.13,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.28,
       depthWrite: false,
     });
-    this.snowPoints = new THREE.Points(snowGeo, snowMat);
+    this.snowPoints = new THREE.Points(moteGeo, moteMat);
+    this.snowPoints.visible = false;
     this.scene.add(this.snowPoints);
 
     // Pooled particle bursts (zero GC inside tick)
@@ -376,6 +394,8 @@ export class WinterRunnerEngine {
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
+    // Paint frame 0 immediately so the title screen 3D village appears right away
+    this.renderer.render(this.scene, this.camera);
 
     // Listeners
     this.bindEvents();
@@ -384,25 +404,20 @@ export class WinterRunnerEngine {
   }
 
   private buildSkyline(): void {
-    const towerMat = new THREE.MeshBasicMaterial({ color: 0x99cbf7 });
-    const towerHeights = [28, 42, 34, 52, 38, 46, 26, 40, 32, 48, 30];
-    for (let i = 0; i < towerHeights.length; i++) {
-      const h = towerHeights[i];
-      const w = 6 + (i % 3) * 3;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, 4), towerMat);
-      tower.position.set(-48 + i * 9.5, h * 0.5 - 2, -108 - (i % 2) * 8);
-      this.skylineGroup.add(tower);
+    // Soft distant lush Bengal countryside tree canopies & misty river hills
+    const hillMatFar = new THREE.MeshBasicMaterial({ color: 0x8cc29e });
+    const hillMatNear = new THREE.MeshBasicMaterial({ color: 0x5f9968 });
+    const treeCount = 18;
+    for (let i = 0; i < treeCount; i++) {
+      const r = 7 + (i % 4) * 2.5;
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 12, 8),
+        i % 2 === 0 ? hillMatFar : hillMatNear
+      );
+      dome.scale.set(1.5, 0.72, 0.55);
+      dome.position.set(-72 + i * 8.6, 1.5 + (i % 3) * 1.4, -112 - (i % 2) * 10);
+      this.skylineGroup.add(dome);
     }
-    // High glowing blue winter sky pillar beam inspired by screenshot 1
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xaad9ff,
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-    });
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 90), beamMat);
-    beam.position.set(-14, 38, -98);
-    this.skylineGroup.add(beam);
   }
 
   private bindEvents(): void {
@@ -434,7 +449,28 @@ export class WinterRunnerEngine {
     this.touchActive = false;
   };
 
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+  };
+
+  private handleContextRestored = (): void => {
+    if (this.disposed) return;
+    this.contextLost = false;
+    this.lastFrameTime = performance.now();
+    this.scheduleNextFrame();
+  };
+
   private handleKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    ) {
+      return;
+    }
     const key = e.key;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(key)) {
       e.preventDefault();
@@ -464,6 +500,9 @@ export class WinterRunnerEngine {
       return;
     }
 
+    this.audio.unlock();
+    this.commentary.unlockAndFlush();
+
     if (this.phase !== 'playing') return;
 
     if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
@@ -480,6 +519,8 @@ export class WinterRunnerEngine {
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
+    this.audio.unlock();
+    this.commentary.unlockAndFlush();
     if (this.phase !== 'playing') return;
     this.touchActive = true;
     this.touchTriggered = false;
@@ -537,6 +578,7 @@ export class WinterRunnerEngine {
 
   public startRun(): void {
     this.audio.unlock();
+    this.commentary.unlockAndFlush();
     this.audio.startMusic();
     this.phase = 'playing';
     this.lane = 1;
@@ -566,9 +608,16 @@ export class WinterRunnerEngine {
     this.magnetRemaining = 0;
     this.invulnerableTimer = 0;
     this.stumbleTimer = 0;
-    this.guardOffsetZ = 2.65;
-    this.guardTargetOffsetZ = 4.2;
+    this.guardOffsetZ = 2.85;
+    this.guardTargetOffsetZ = 3.35;
     this.guardX = 0;
+    this.juhaX = 1.05;
+    this.juhaY = 0;
+    this.currentGround = 'highway';
+    this.lastGroundAnnounced = 'highway';
+    this.roadBumpY = 0;
+    this.sceneryCounter = 0;
+    this.coinStreakCount = 0;
     this.newRecord = false;
     this.crashReason = null;
     this.toastText = null;
@@ -578,9 +627,12 @@ export class WinterRunnerEngine {
 
     this.hero.hoverboard.visible = false;
     this.hero.root.rotation.set(0, 0, 0);
+    this.juha.root.rotation.set(0, 0, 0);
+    this.juha.root.visible = true;
     this.guard.root.visible = true;
 
     this.resetWorldObjects();
+    this.commentary.say('start', { force: true });
     this.syncBodyState();
     this.emitHud(true);
   }
@@ -589,6 +641,7 @@ export class WinterRunnerEngine {
     if (this.phase === 'playing') {
       this.phase = 'paused';
       this.audio.stopMusic();
+      this.commentary.stop();
       this.syncBodyState();
       this.emitHud(true);
     } else if (this.phase === 'paused') {
@@ -603,6 +656,7 @@ export class WinterRunnerEngine {
   public returnToTitle(): void {
     this.phase = 'title';
     this.audio.stopMusic();
+    this.commentary.stop();
     this.lane = 1;
     this.playerX = 0;
     this.playerY = 0;
@@ -616,10 +670,33 @@ export class WinterRunnerEngine {
 
   public toggleMute(): void {
     const muted = this.audio.toggleMute();
-    if (!muted && this.phase === 'playing') {
-      this.audio.startMusic();
+    this.commentary.setMuted(muted);
+    if (!muted) {
+      this.audio.unlock();
+      if (this.phase === 'playing') {
+        this.audio.startMusic();
+      }
     }
     this.emitHud(true);
+  }
+
+  public setBuddyAudioFocus(focused: boolean): void {
+    this.audio.setVoiceFocus(focused);
+    this.commentary.setSuppressed(focused);
+    this.emitHud(true);
+  }
+
+  public unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  public playBuddyWav(base64Wav: string, playbackRate: number, onEnd: () => void): Promise<boolean> {
+    this.audio.unlock();
+    return this.audio.playVoiceBase64(base64Wav, { playbackRate, volume: 1.0, onEnd });
+  }
+
+  public stopBuddyWav(): void {
+    this.audio.stopVoice();
   }
 
   public shiftLane(dir: -1 | 1): void {
@@ -644,6 +721,7 @@ export class WinterRunnerEngine {
       this.squashX = 0.82;
       this.squashY = 1.26;
       this.audio.playJump();
+      this.commentary.say('double_jump');
       this.spawnBurst(this.playerX, this.playerY + 0.15, 0, 0xfff3a8, 7);
       return;
     }
@@ -666,6 +744,7 @@ export class WinterRunnerEngine {
     this.squashY = 0.74;
     this.spawnBurst(this.playerX, this.playerY + 0.12, 0.25, 0xeef8ff, 4);
     this.audio.playSlide();
+    this.commentary.say('slide');
   }
 
   public activateHoverboard(): void {
@@ -710,8 +789,8 @@ export class WinterRunnerEngine {
     this.farthestChunkZ = 14;
     this.lastSceneryZ = 16;
 
-    // Starter flat station pad under the player & guard
-    this.createGroundChunk(14, -4, 'track');
+    // Starter Barishal highway pad under Babu & Mother
+    this.createGroundChunk(14, -4, 'highway');
     this.farthestChunkZ = -4;
 
     // Populate initial chunks ahead
@@ -725,10 +804,12 @@ export class WinterRunnerEngine {
       this.lastSceneryZ -= 8.4;
     }
 
-    // Position actors cleanly (face camera immediately on Title screen!)
-    this.hero.root.position.set(0, 0, 0);
+    // Position actors cleanly (face camera together on Title screen!)
+    this.hero.root.position.set(this.phase === 'title' ? -0.35 : 0, 0, 0);
     this.hero.root.rotation.set(0, this.phase === 'title' ? Math.PI : 0, 0);
-    this.guard.root.position.set(0, 0, 2.7);
+    this.juha.root.position.set(this.phase === 'title' ? 0.65 : 1.05, 0, this.phase === 'title' ? -0.15 : 0.25);
+    this.juha.root.rotation.set(0, this.phase === 'title' ? Math.PI : 0, 0);
+    this.guard.root.position.set(0, 0, 2.85);
   }
 
   private createGroundChunk(zStart: number, zEnd: number, ground: GroundKind): void {
@@ -737,50 +818,77 @@ export class WinterRunnerEngine {
     const group = new THREE.Group();
     group.position.z = midZ;
 
-    if (ground === 'track') {
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.24, length + 0.08), this.trackBedMat);
-      bed.position.y = -0.14;
-      bed.receiveShadow = true;
-      group.add(bed);
+    if (ground === 'highway') {
+      // Barishal–Betagi paved asphalt highway (no railway rails or sleepers!)
+      const road = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.24, length + 0.08), this.trackBedMat);
+      road.position.y = -0.14;
+      road.receiveShadow = true;
+      group.add(road);
 
-      // 3 parallel tracks: wooden sleepers + shiny steel rails
-      const sleeperCount = Math.floor(length / 1.45);
-      for (const lx of LANE_X) {
-        for (let i = 0; i < sleeperCount; i++) {
-          const sz = -length * 0.5 + 0.72 + i * (length / sleeperCount);
-          const sleeper = new THREE.Mesh(this.sleeperGeo, this.sleeperMat);
-          sleeper.position.set(lx, -0.01, sz);
-          sleeper.receiveShadow = true;
-          group.add(sleeper);
-        }
-        for (const railOff of [-0.66, 0.66]) {
-          const rail = new THREE.Mesh(this.railGeo, this.railMat);
-          rail.scale.set(1, 1, length + 0.06);
-          rail.position.set(lx + railOff, 0.06, 0);
-          group.add(rail);
+      // Subtle grassy/earthen road shoulders
+      for (const sx of [-5.5, 5.5]) {
+        const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.26, length + 0.08), this.curbMat);
+        shoulder.position.set(sx, -0.08, 0);
+        shoulder.receiveShadow = true;
+        group.add(shoulder);
+      }
+    } else if (ground === 'dirt') {
+      // Rural broken & undulating village dirt road (উঁচু নিচু কাঁচা মাটির রাস্তা!)
+      const segs = 8;
+      const segLen = length / segs;
+      for (let s = 0; s < segs; s++) {
+        const t0 = s / segs;
+        const t1 = (s + 1) / segs;
+        const tMid = (t0 + t1) * 0.5;
+        const y0 = computeRoadBumpOffset('dirt', t0);
+        const y1 = computeRoadBumpOffset('dirt', t1);
+        const yMid = (y0 + y1) * 0.5;
+        const slopeAngle = Math.atan2(y1 - y0, segLen);
+        const sz = length * 0.5 - tMid * length;
+
+        const dirtSeg = new THREE.Mesh(
+          new THREE.BoxGeometry(10.8, 0.28, segLen + 0.22),
+          this.dirtRoadMat
+        );
+        dirtSeg.position.set(0, yMid - 0.16, sz);
+        dirtSeg.rotation.x = slopeAngle;
+        dirtSeg.receiveShadow = true;
+        group.add(dirtSeg);
+
+        // Grassy earthen village shoulder rising with the bump
+        for (const sx of [-5.45, 5.45]) {
+          const edge = new THREE.Mesh(
+            new THREE.BoxGeometry(0.7, 0.34, segLen + 0.22),
+            this.grassBankMat
+          );
+          edge.position.set(sx, yMid - 0.05, sz);
+          edge.rotation.x = slopeAngle;
+          edge.receiveShadow = true;
+          group.add(edge);
         }
       }
     } else {
-      // Bright icy blue winter canal water section (screenshot 1!)
+      // Wide lush green-blue Bengal river crossing (নদী)
       const water = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.2, length + 0.1), this.waterMat);
       water.position.y = -0.22;
       water.receiveShadow = true;
       group.add(water);
 
-      // Low icy retaining walls flanking the canal
-      for (const sx of [-5.25, 5.25]) {
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.6, length + 0.1), this.snowBankMat);
-        edge.position.set(sx, 0.1, 0);
-        group.add(edge);
+      // Natural grassy earthen riverbanks
+      for (const sx of [-5.35, 5.35]) {
+        const bank = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.48, length + 0.1), this.grassBankMat);
+        bank.position.set(sx, 0.04, 0);
+        bank.receiveShadow = true;
+        group.add(bank);
       }
     }
 
-    // Left & right snowy sidewalks
-    for (const sx of [-7.4, 7.4]) {
-      const walk = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.42, length + 0.1), this.sidewalkMat);
-      walk.position.set(sx, 0.05, 0);
-      walk.receiveShadow = true;
-      group.add(walk);
+    // Lush green Bangladesh roadside embankments extending outward
+    for (const sx of [-9.4, 9.4]) {
+      const grass = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.42, length + 0.1), this.grassBankMat);
+      grass.position.set(sx, 0.04, 0);
+      grass.receiveShadow = true;
+      group.add(grass);
     }
 
     this.worldGroup.add(group);
@@ -796,17 +904,19 @@ export class WinterRunnerEngine {
     for (const spec of pattern.obstacles) {
       const id = this.nextEntityId++;
       const z = zStart - spec.zOffset;
+      const tChunk = Math.max(0, Math.min(1, spec.zOffset / pattern.length));
+      const bumpY = computeRoadBumpOffset(pattern.ground, tChunk);
       const mesh = buildObstacleMesh(spec.kind, spec.length, this.textures);
-      mesh.position.set(LANE_X[spec.lane], 0, z);
+      mesh.position.set(LANE_X[spec.lane], bumpY, z);
       this.worldGroup.add(mesh);
 
       const height =
         spec.kind === 'low_barrier'
-          ? 1.15
+          ? 0.95
           : spec.kind === 'high_barrier'
             ? 2.48
             : spec.kind === 'ice_floe'
-              ? 0.24
+              ? 0.32
               : 3.1;
       const clearanceY = spec.kind === 'high_barrier' ? 1.26 : 0;
 
@@ -816,7 +926,7 @@ export class WinterRunnerEngine {
         lane: spec.lane,
         z,
         length: spec.length,
-        width: spec.kind === 'ice_floe' ? 2.4 : spec.kind === 'high_barrier' ? 2.4 : 2.25,
+        width: spec.kind === 'ice_floe' ? 2.45 : spec.kind === 'high_barrier' ? 2.4 : 2.25,
         height,
         clearanceY,
         speed: spec.speed ?? 0,
@@ -855,62 +965,50 @@ export class WinterRunnerEngine {
 
     for (const side of [-1, 1] as const) {
       const container = new THREE.Group();
-      const bldg = buildHolidayBuilding(seed + (side === 1 ? 2 : 0), side, this.textures);
-      bldg.position.set(side * 9.8, 0.22, 0);
-      container.add(bldg);
 
-      // Festive sidewalk props: Christmas tree or candy-cane post tucked cleanly along curb
-      if (seed % 2 === 0) {
-        const tree = buildChristmasTree();
-        tree.position.set(side * 6.0, 0.24, 2.8);
-        tree.scale.setScalar(0.76 + (seed % 3) * 0.06);
-        container.add(tree);
+      // Natural spacing of Bangladeshi tin-roof shops/houses mixed with open lush coconut groves!
+      if ((seed + (side === 1 ? 1 : 0)) % 3 !== 0) {
+        const bldg = buildHolidayBuilding(seed + (side === 1 ? 2 : 0), side, this.textures);
+        bldg.position.set(side * 10.6, 0.24, 0);
+        container.add(bldg);
       } else {
-        const cane = buildCandyCanePost();
-        cane.position.set(side * 5.85, 0.24, -1.5);
-        container.add(cane);
+        const backPalm = buildChristmasTree();
+        backPalm.position.set(side * 9.8, 0.24, 1.2);
+        backPalm.scale.setScalar(1.08 + (seed % 3) * 0.08);
+        container.add(backPalm);
+      }
+
+      const isSignSlot =
+        (this.sceneryCounter === 2 && side === 1) ||
+        (this.sceneryCounter === 4 && side === -1) ||
+        (this.sceneryCounter > 4 && this.sceneryCounter % 4 === 0 && side === (this.sceneryCounter % 8 === 0 ? -1 : 1));
+
+      if (isSignSlot) {
+        const curPlace = getPlaceForDistance(this.worldScrollZ);
+        const signPlaceIdx =
+          this.sceneryCounter % 8 === 0 ? getNextPlace(curPlace.index).index : curPlace.index;
+        const sign = buildRoadSignboard(signPlaceIdx, side, this.textures);
+        sign.position.set(side * 6.45, 0.16, 1.4);
+        container.add(sign);
+      } else {
+        // Tall curved coconut palm trees & roadside banana plants/bushes (never blocking signboards!)
+        const palm = buildChristmasTree();
+        palm.position.set(side * 6.5, 0.24, 2.8);
+        palm.scale.setScalar(0.84 + (seed % 3) * 0.08);
+        palm.rotation.y = side * 0.4 + (seed % 5) * 0.3;
+        container.add(palm);
+
+        const bush = buildCandyCanePost();
+        bush.position.set(side * 6.1, 0.24, -1.6);
+        bush.scale.setScalar(0.95 + (seed % 2) * 0.14);
+        container.add(bush);
       }
 
       container.position.z = zPos;
       this.worldGroup.add(container);
       this.sceneryItems.push(container);
     }
-
-    // Overhead festive glowing winter garland lights strung high along a true curved cable
-    if (seed % 2 === 0) {
-      const arch = new THREE.Group();
-      const wirePoints: THREE.Vector3[] = [];
-      const count = 12;
-      for (let i = 0; i <= count; i++) {
-        const t = i / count;
-        wirePoints.push(new THREE.Vector3(-7.4 + t * 14.8, 7.65 - Math.sin(t * Math.PI) * 0.72, 0));
-      }
-      const curve = new THREE.CatmullRomCurve3(wirePoints);
-      const wireMat = new THREE.MeshBasicMaterial({ color: 0x1f3d2f });
-      const cord = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.032, 6, false), wireMat);
-      arch.add(cord);
-
-      const socketMat = new THREE.MeshBasicMaterial({ color: 0x264034 });
-      const bulbColors = [0xffe478, 0xff6b7f, 0x6dd9ff, 0xffb84d];
-      const bulbGeo = new THREE.SphereGeometry(0.1, 12, 10);
-      const socketGeo = new THREE.CylinderGeometry(0.04, 0.05, 0.07, 8);
-      for (let i = 1; i < count; i++) {
-        const pt = curve.getPoint(i / count);
-        const socket = new THREE.Mesh(socketGeo, socketMat);
-        socket.position.set(pt.x, pt.y - 0.03, 0);
-        arch.add(socket);
-
-        const bulb = new THREE.Mesh(
-          bulbGeo,
-          new THREE.MeshBasicMaterial({ color: bulbColors[i % bulbColors.length] })
-        );
-        bulb.position.set(pt.x, pt.y - 0.1, 0);
-        arch.add(bulb);
-      }
-      arch.position.z = zPos;
-      this.worldGroup.add(arch);
-      this.sceneryItems.push(arch);
-    }
+    this.sceneryCounter += 1;
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number): void {
@@ -953,16 +1051,17 @@ export class WinterRunnerEngine {
   }
 
   private updateSnow(dt: number, scrollVel: number): void {
+    // Gentle sunlit floating pollen/dust motes drifting smoothly through warm tropical air
     for (let i = 0; i < this.snowPositions.length; i += 3) {
-      this.snowPositions[i] += Math.sin(this.titleClock + i) * 0.45 * dt;
-      this.snowPositions[i + 1] -= (2.2 + (i % 5) * 0.35) * dt;
-      this.snowPositions[i + 2] += scrollVel * 0.45 * dt;
-      if (this.snowPositions[i + 1] < 0) {
-        this.snowPositions[i + 1] = 16 + Math.random() * 3;
+      this.snowPositions[i] += Math.sin(this.titleClock * 0.7 + i) * 0.35 * dt;
+      this.snowPositions[i + 1] += Math.cos(this.titleClock * 0.5 + i) * 0.25 * dt;
+      this.snowPositions[i + 2] += scrollVel * 0.28 * dt;
+      if (this.snowPositions[i + 1] < 0.8 || this.snowPositions[i + 1] > 13) {
+        this.snowPositions[i + 1] = 2 + Math.random() * 9;
       }
-      if (this.snowPositions[i + 2] > 12) {
-        this.snowPositions[i + 2] = -48 - Math.random() * 8;
-        this.snowPositions[i] = (Math.random() - 0.5) * 38;
+      if (this.snowPositions[i + 2] > 10) {
+        this.snowPositions[i + 2] = -46 - Math.random() * 8;
+        this.snowPositions[i] = (Math.random() - 0.5) * 34;
       }
     }
     this.snowPoints.geometry.attributes.position.needsUpdate = true;
@@ -1078,7 +1177,7 @@ export class WinterRunnerEngine {
   private animateGuard(dt: number, speed: number): void {
     this.guardOffsetZ = THREE.MathUtils.damp(this.guardOffsetZ, this.guardTargetOffsetZ, 4.5, dt);
     this.guardX = THREE.MathUtils.damp(this.guardX, this.playerX, 5.2, dt);
-    this.guard.root.position.set(this.guardX, 0, this.guardOffsetZ);
+    this.guard.root.position.set(this.guardX, this.roadBumpY, this.guardOffsetZ);
 
     const gSwing = Math.sin(this.runCycle * 0.95 + 0.4);
     this.guard.body.position.y = 0.78 + Math.abs(gSwing) * 0.08;
@@ -1091,22 +1190,78 @@ export class WinterRunnerEngine {
     void speed;
   }
 
+  private animateJuha(dt: number, running: boolean): void {
+    if (!running) {
+      // Title screen: smiling little sister Juha waving happily beside Noha!
+      this.juha.root.position.set(0.65, 0, -0.15);
+      this.juha.root.rotation.y = THREE.MathUtils.damp(this.juha.root.rotation.y, Math.PI, 8, dt);
+      this.juha.body.position.y = 0.56 + Math.sin(this.titleClock * 3.8 + 1.1) * 0.035;
+      this.juha.leftArm.rotation.x = -2.1 + Math.sin(this.titleClock * 7.2 + 0.6) * 0.3;
+      this.juha.rightArm.rotation.x = -0.35 + Math.sin(this.titleClock * 2.8) * 0.12;
+      this.juha.leftLeg.rotation.x = 0;
+      this.juha.rightLeg.rotation.x = 0;
+      this.juha.head.rotation.z = Math.sin(this.titleClock * 2.4 + 0.5) * 0.06;
+      return;
+    }
+
+    // Companion runs playfully right beside Noha (stays cleanly inside the road edge!)
+    const side = this.lane === 2 ? -1 : 1;
+    const targetX = Math.max(-4.35, Math.min(4.35, this.playerX + side * 1.12));
+    this.juhaX = THREE.MathUtils.damp(this.juhaX, targetX, 9.5, dt);
+    this.juhaY = THREE.MathUtils.damp(this.juhaY, this.playerY, 12, dt);
+    this.juha.root.position.set(this.juhaX, this.juhaY, 0.32);
+    this.juha.root.rotation.y = THREE.MathUtils.damp(this.juha.root.rotation.y, 0, 14, dt);
+
+    const jSwing = Math.sin(this.runCycle * 1.08 + 0.8);
+    let targetBodyY = 0.56 + Math.abs(jSwing) * 0.08;
+    let targetBodyRotX = 0.15;
+    let targetLegL = jSwing * 0.9;
+    let targetLegR = -jSwing * 0.9;
+    let targetArmL = -jSwing * 0.8;
+    let targetArmR = jSwing * 0.8;
+
+    if (this.rollTimer > 0) {
+      targetBodyY = 0.34;
+      targetBodyRotX = 0.88;
+      targetLegL = -0.7;
+      targetLegR = 0.38;
+      targetArmL = 0.6;
+      targetArmR = 0.6;
+    } else if (!this.isGrounded) {
+      targetBodyY = 0.62;
+      targetBodyRotX = 0.06;
+      targetArmL = -2.1;
+      targetArmR = -2.1;
+      targetLegL = -0.5;
+      targetLegR = 0.35;
+    }
+
+    this.juha.body.position.y = THREE.MathUtils.damp(this.juha.body.position.y, targetBodyY, 16, dt);
+    this.juha.body.rotation.x = THREE.MathUtils.damp(this.juha.body.rotation.x, targetBodyRotX, 16, dt);
+    this.juha.leftLeg.rotation.x = THREE.MathUtils.damp(this.juha.leftLeg.rotation.x, targetLegL, 16, dt);
+    this.juha.rightLeg.rotation.x = THREE.MathUtils.damp(this.juha.rightLeg.rotation.x, targetLegR, 16, dt);
+    this.juha.leftArm.rotation.x = THREE.MathUtils.damp(this.juha.leftArm.rotation.x, targetArmL, 16, dt);
+    this.juha.rightArm.rotation.x = THREE.MathUtils.damp(this.juha.rightArm.rotation.x, targetArmR, 16, dt);
+    this.juha.contactShadow.position.y = 0.03 - Math.max(0, this.juhaY - this.roadBumpY);
+  }
+
   private stepSimulation(dt: number): void {
     this.titleClock += dt;
 
     if (this.phase === 'title') {
       this.animateHeroPose(dt, false, 0);
-      this.hero.root.position.set(0, 0, 0);
+      this.hero.root.position.set(-0.35, 0, 0);
+      this.animateJuha(dt, false);
       this.guard.root.visible = false;
       this.updateSnow(dt, 3.0);
       this.updateParticles(dt);
 
-      // Gentle living winter showcase camera framing the smiling child right on the track
+      // Gentle living showcase framing BOTH smiling sisters Noha & Juha with big Barishal signboard ahead!
       const targetCamX = Math.sin(this.titleClock * 0.45) * 0.45 + 0.55;
       this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, targetCamX, 4, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 1.95, 4, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, 4.35, 4, dt);
-      _tmpVec.set(0, 1.18, -0.3);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 1.98, 4, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, 4.7, 4, dt);
+      _tmpVec.set(0.18, 1.12, -0.35);
       this.camera.lookAt(_tmpVec);
       return;
     }
@@ -1145,7 +1300,7 @@ export class WinterRunnerEngine {
     if (this.stumbleTimer > 0) {
       this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
       if (this.stumbleTimer === 0) {
-        this.guardTargetOffsetZ = 6.2; // guard falls back if she runs cleanly
+        this.guardTargetOffsetZ = 3.05; // Mother trails visibly behind Babu
       }
     }
     if (this.x2Remaining > 0) this.x2Remaining = Math.max(0, this.x2Remaining - dt);
@@ -1161,12 +1316,21 @@ export class WinterRunnerEngine {
       if (this.toastTimer === 0) this.toastText = null;
     }
 
-    // Check place milestone celebration toast across all 8 locations
+    // Check place milestone celebration toast & Bengali kid commentary across all 8 locations
     const curPlace = getPlaceForDistance(this.worldScrollZ);
     if (curPlace.index !== this.lastPlaceIndex) {
       this.lastPlaceIndex = curPlace.index;
-      this.showToast(`স্বাগতম: ${curPlace.name}!`);
+      this.showToast(
+        curPlace.isNanaBari ? `★ নানাবাড়ি: ${curPlace.name}!` : `স্বাগতম: ${curPlace.name}!`
+      );
+      this.commentary.say('place', {
+        placeName: curPlace.name,
+        isNanaBari: curPlace.isNanaBari,
+        force: true,
+      });
       this.spawnBurst(this.playerX, this.playerY + 1.4, -1, 0xffe45e, 10);
+    } else if (this.elapsedRun > 10 && Math.floor(this.elapsedRun) % 13 === 0) {
+      this.commentary.say('idle');
     }
 
     // Horizontal lane damping
@@ -1189,6 +1353,7 @@ export class WinterRunnerEngine {
       this.squashX = 0.82;
       this.squashY = 1.24;
       this.audio.playJump();
+      this.commentary.say('jump');
       this.spawnBurst(this.playerX, this.playerY + 0.1, 0, 0xe8f6ff, 6);
     }
 
@@ -1229,8 +1394,26 @@ export class WinterRunnerEngine {
       this.spawnNextChunk();
     }
 
+    // Compute active chunk road type & undulating bump elevation at player z = 0
+    let activeBump = 0;
+    for (const chunk of this.chunkVisuals) {
+      if (chunk.zStart >= 0 && chunk.zEnd <= 0) {
+        this.currentGround = chunk.ground;
+        const t = Math.max(0, Math.min(1, chunk.zStart / Math.max(0.01, chunk.length)));
+        activeBump = computeRoadBumpOffset(chunk.ground, t);
+        if (this.currentGround !== this.lastGroundAnnounced) {
+          this.lastGroundAnnounced = this.currentGround;
+          if (this.currentGround === 'highway') this.commentary.say('ground_highway');
+          else if (this.currentGround === 'dirt') this.commentary.say('ground_dirt');
+          else this.commentary.say('ground_river');
+        }
+        break;
+      }
+    }
+    this.roadBumpY = activeBump;
+
     // Update obstacles & evaluate collisions
-    let supportY = 0;
+    let supportY = activeBump;
     const playerHeight = this.rollTimer > 0 ? PLAYER_ROLL_HEIGHT : PLAYER_BASE_HEIGHT;
 
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
@@ -1280,7 +1463,7 @@ export class WinterRunnerEngine {
         this.squashX = 1.2;
         this.squashY = 0.8;
         this.audio.playLand();
-        this.spawnBurst(this.playerX, supportY + 0.05, 0, 0xe8f6ff, 4);
+        this.spawnBurst(this.playerX, supportY + 0.05, 0, supportY > 0.25 ? 0xd9a76c : 0xdcc59e, 4);
       }
       this.playerY = supportY;
       this.playerVy = 0;
@@ -1323,9 +1506,10 @@ export class WinterRunnerEngine {
       }
     }
 
-    // Hero & guard positions and poses
+    // Hero, companion Juha & chasing Mother positions and poses
     this.hero.root.position.set(this.playerX, this.playerY, 0);
     this.animateHeroPose(dt, true, this.speed);
+    this.animateJuha(dt, true);
     this.animateGuard(dt, this.speed);
     this.updateSnow(dt, this.speed);
     this.updateParticles(dt);
@@ -1343,11 +1527,11 @@ export class WinterRunnerEngine {
     this.slideCameraDip = THREE.MathUtils.damp(this.slideCameraDip, desiredDip, 11, dt);
 
     const camTargetX = this.playerX * 0.62;
-    const camTargetY = Math.max(3.45, 4.45 + this.playerY * 0.36 + this.slideCameraDip);
+    const camTargetY = Math.max(4.1, 5.15 + this.playerY * 0.36 + this.slideCameraDip);
     this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, camTargetX, 8, dt) + (Math.random() - 0.5) * shake;
     this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, camTargetY, 9.5, dt) + (Math.random() - 0.5) * shake;
-    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, 7.5, 5.5, dt);
-    _tmpVec.set(this.playerX * 0.42, 1.55 + this.playerY * 0.28 + this.slideCameraDip * 0.55, -10.5);
+    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, 8.75, 5.5, dt);
+    _tmpVec.set(this.playerX * 0.42, 1.2 + this.playerY * 0.28 + this.slideCameraDip * 0.55, -8.2);
     this.camera.lookAt(_tmpVec);
 
     // Throttled HUD updates (~10Hz)
@@ -1360,9 +1544,13 @@ export class WinterRunnerEngine {
   private collectPickup(p: PickupEntity): void {
     if (p.kind === 'coin') {
       this.coins += 1;
+      this.coinStreakCount += 1;
       this.score += 10 * getEffectiveMultiplier(this.baseMultiplier, this.x2Remaining) * 0.15;
       this.audio.playCoin();
       this.spawnBurst(p.x, p.y, p.z, 0xffdd33, 5);
+      if (this.coinStreakCount % 12 === 0) {
+        this.commentary.say('coin_streak');
+      }
     } else if (p.kind === 'stocking') {
       this.stockings += 1;
       this.audio.playStocking();
@@ -1373,6 +1561,7 @@ export class WinterRunnerEngine {
         this.coins += 50;
         this.score += 500;
         this.showToast('বোনাস +৫০ কয়েন! গুণক বেড়েছে');
+        this.commentary.say('coin_streak', { force: true });
       }
       this.emitHud(true);
     } else if (p.kind === 'power_x2') {
@@ -1380,12 +1569,14 @@ export class WinterRunnerEngine {
       this.audio.playPowerUp();
       this.spawnBurst(p.x, p.y, p.z, 0x33aaff, 12);
       this.showToast('২ গুণ স্কোর চালু!');
+      this.commentary.say('powerup');
       this.emitHud(true);
     } else if (p.kind === 'power_magnet') {
       this.magnetRemaining = POWER_MAGNET_DURATION;
       this.audio.playPowerUp();
       this.spawnBurst(p.x, p.y, p.z, 0xff5555, 12);
       this.showToast('কয়েন ম্যাগনেট চালু!');
+      this.commentary.say('powerup');
       this.emitHud(true);
     } else if (p.kind === 'power_board') {
       this.progress.boardCount += 1;
@@ -1393,6 +1584,7 @@ export class WinterRunnerEngine {
       this.audio.playBoardOn();
       this.spawnBurst(p.x, p.y, p.z, 0xffca28, 10);
       this.showToast('+১ স্লে হোভারবোর্ড!');
+      this.commentary.say('powerup');
       this.emitHud(true);
     }
   }
@@ -1406,7 +1598,8 @@ export class WinterRunnerEngine {
     this.guardTargetOffsetZ = Math.max(2.05, 4.2 - (MAX_LIVES - this.lives) * 0.9);
     this.audio.playStumble();
     this.spawnBurst(this.playerX, this.playerY + 0.9, 0, 0xffffff, 8);
-    this.showToast('সাবধান বাবু! মা কাছে আসছে');
+    this.showToast('সাবধান নোহা! আম্মু কাছে আসছে');
+    this.commentary.say(this.lives <= 1 ? 'hit_1' : 'hit_2', { force: true });
     this.emitHud(true);
   }
 
@@ -1431,6 +1624,7 @@ export class WinterRunnerEngine {
       this.audio.playBoardSave();
       this.spawnBurst(this.playerX, this.playerY + 0.8, 0, 0xffb733, 22);
       this.showToast('হোভারবোর্ড রক্ষা করেছে!');
+      this.commentary.say('board_save', { force: true });
       this.emitHud(true);
       return;
     }
@@ -1448,14 +1642,15 @@ export class WinterRunnerEngine {
       this.spawnBurst(this.playerX, this.playerY + 0.9, 0, 0xffe066, 16);
       this.showToast(
         outcome.newLives === 2
-          ? 'আঘাত লেগেছে! আর ২ বার সুযোগ আছে'
-          : 'সাবধান! মা প্রায় ধরে ফেলেছে!'
+          ? 'আঘাত লেগেছে নোহা! আর ২ বার সুযোগ আছে'
+          : 'সাবধান নোহা-জুহা! আম্মু প্রায় ধরে ফেলেছে!'
       );
+      this.commentary.say(outcome.newLives === 2 ? 'hit_2' : 'hit_1', { force: true });
       this.emitHud(true);
       return;
     }
 
-    // 3rd hit: Mother catches Babu!
+    // 3rd hit: Mother catches Noha & Juha!
     this.lives = 0;
     this.crashReason = obs.kind === 'low_barrier' || obs.kind === 'high_barrier' ? 'barrier' : 'train';
     this.trauma = 0.85;
@@ -1465,6 +1660,7 @@ export class WinterRunnerEngine {
     this.guard.root.visible = true;
     this.spawnBurst(this.playerX, this.playerY + 1.0, 0, 0xff9ec2, 22);
     this.audio.playCrash();
+    this.commentary.say('gameover', { force: true });
 
     const finalScore = Math.floor(this.score);
     const finalDist = Math.floor(this.worldScrollZ);
@@ -1513,6 +1709,10 @@ export class WinterRunnerEngine {
       maxLives: MAX_LIVES,
       placeIndex: place.index,
       placeName: place.name,
+      isNanaBari: place.isNanaBari,
+      groundKind: this.currentGround,
+      commentaryText: this.commentary.getCaption(),
+      commentaryError: this.commentary.getVoiceError(),
       newRecord: this.newRecord,
       crashReason: this.crashReason,
       muted: this.audio.isMuted(),
@@ -1521,16 +1721,17 @@ export class WinterRunnerEngine {
   }
 
   private afterDraw(cb: () => void): void {
+    if (this.disposed || this.contextLost) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    if (!gl || typeof gl.fenceSync !== 'function') {
+    if (!gl || (typeof gl.isContextLost === 'function' && gl.isContextLost()) || typeof gl.fenceSync !== 'function') {
       this.frameId = window.setTimeout(cb, 80);
       return;
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) {
-        if (sync) gl.deleteSync(sync);
+      if (this.disposed || this.contextLost) {
+        if (sync && !gl.isContextLost()) gl.deleteSync(sync);
         return;
       }
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
@@ -1545,7 +1746,12 @@ export class WinterRunnerEngine {
   }
 
   private tick = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
+    const gl = this.renderer.getContext();
+    if (!gl || (typeof gl.isContextLost === 'function' && gl.isContextLost())) {
+      this.contextLost = true;
+      return;
+    }
     const now = performance.now();
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
@@ -1557,7 +1763,7 @@ export class WinterRunnerEngine {
   };
 
   private scheduleNextFrame(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
     } else {
@@ -1567,27 +1773,30 @@ export class WinterRunnerEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.contextLost = true;
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('blur', this.handleWindowBlur);
     const el = this.renderer.domElement;
+    el.removeEventListener('webglcontextlost', this.handleContextLost, false);
+    el.removeEventListener('webglcontextrestored', this.handleContextRestored, false);
     el.removeEventListener('pointerdown', this.handlePointerDown);
     el.removeEventListener('pointermove', this.handlePointerMove);
     el.removeEventListener('pointerup', this.handlePointerUp);
     el.removeEventListener('pointercancel', this.handlePointerCancel);
     this.resizeObserver?.disconnect();
     this.audio.dispose();
+    this.commentary.dispose();
     this.textures.dispose();
-    this.railMat.dispose();
-    this.sleeperMat.dispose();
-    this.sidewalkMat.dispose();
-    this.snowBankMat.dispose();
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
+    this.grassBankMat.dispose();
+    this.dirtRoadMat.dispose();
+    this.curbMat.dispose();
     this.trackBedMat.dispose();
     this.waterMat.dispose();
-    this.railGeo.dispose();
-    this.sleeperGeo.dispose();
     this.renderer.dispose();
   }
 }
