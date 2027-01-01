@@ -5,6 +5,9 @@ export interface GameTextureSet {
   scarfPattern: THREE.CanvasTexture;
   beanieKnit: THREE.CanvasTexture;
   trackBed: THREE.CanvasTexture;
+  tunnelWall: THREE.CanvasTexture;
+  slipperTrack: THREE.CanvasTexture;
+  skywayTrack: THREE.CanvasTexture;
   dirtRoad: THREE.CanvasTexture;
   grassBank: THREE.CanvasTexture;
   canalWater: THREE.CanvasTexture;
@@ -132,41 +135,137 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   }
   const beanieKnit = finalizeTexture(knitC, 2, 1, maxAnisotropy);
 
-  // 4. HD Barishal–Betagi paved asphalt highway (dark tarmac, white edge lines, yellow lane dashes, grassy shoulders)
+  // 4. HD Subway Surfers vibrant pink & berry-magenta 3-lane track!
   const [trackC, trackCtx] = makeCanvas(1024, 1024);
-  trackCtx.fillStyle = '#3c434d';
+  const roadGrad = trackCtx.createLinearGradient(0, 0, 1024, 0);
+  roadGrad.addColorStop(0, '#c22974');
+  roadGrad.addColorStop(0.08, '#e34e94');
+  roadGrad.addColorStop(0.5, '#f26dac');
+  roadGrad.addColorStop(0.92, '#e34e94');
+  roadGrad.addColorStop(1, '#c22974');
+  trackCtx.fillStyle = roadGrad;
   trackCtx.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 6000; i++) {
-    const px = (i * 193 + (i % 17) * 13) % 1024;
-    const py = (i * 389 + Math.floor(i / 11) * 43) % 1024;
-    const sz = 1.4 + (i % 4) * 0.7;
-    trackCtx.fillStyle =
-      i % 3 === 0 ? 'rgba(95, 105, 118, 0.34)' : i % 3 === 1 ? 'rgba(34, 40, 48, 0.42)' : 'rgba(130, 138, 148, 0.2)';
-    trackCtx.beginPath();
-    trackCtx.arc(px, py, sz, 0, Math.PI * 2);
-    trackCtx.fill();
+  // Subtle Subway Surfers cross-track sleeper accents
+  for (let y = 0; y < 1024; y += 64) {
+    trackCtx.fillStyle = y % 128 === 0 ? 'rgba(255, 232, 244, 0.22)' : 'rgba(130, 16, 74, 0.14)';
+    trackCtx.fillRect(88, y, 848, 22);
   }
-  const shL = trackCtx.createLinearGradient(0, 0, 92, 0);
-  shL.addColorStop(0, '#5a8f3b');
-  shL.addColorStop(0.55, '#8a7a5c');
-  shL.addColorStop(1, 'rgba(60, 67, 77, 0)');
-  trackCtx.fillStyle = shL;
-  trackCtx.fillRect(0, 0, 92, 1024);
-  const shR = trackCtx.createLinearGradient(932, 0, 1024, 0);
-  shR.addColorStop(0, 'rgba(60, 67, 77, 0)');
-  shR.addColorStop(0.45, '#8a7a5c');
-  shR.addColorStop(1, '#5a8f3b');
-  trackCtx.fillStyle = shR;
-  trackCtx.fillRect(932, 0, 92, 1024);
-  trackCtx.fillStyle = 'rgba(245, 248, 250, 0.92)';
-  trackCtx.fillRect(96, 0, 18, 1024);
-  trackCtx.fillRect(910, 0, 18, 1024);
-  trackCtx.fillStyle = '#f8cb3a';
-  for (let y = 24; y < 1024; y += 160) {
-    trackCtx.fillRect(366, y, 16, 86);
-    trackCtx.fillRect(642, y, 16, 86);
+  // Soft center lane glow stripes
+  for (const laneCenter of [232, 512, 792]) {
+    const glow = trackCtx.createLinearGradient(laneCenter - 65, 0, laneCenter + 65, 0);
+    glow.addColorStop(0, 'rgba(255, 240, 248, 0)');
+    glow.addColorStop(0.5, 'rgba(255, 240, 248, 0.18)');
+    glow.addColorStop(1, 'rgba(255, 240, 248, 0)');
+    trackCtx.fillStyle = glow;
+    trackCtx.fillRect(laneCenter - 65, 0, 130, 1024);
+  }
+  // Crisp white reflective outer edge lines
+  trackCtx.fillStyle = 'rgba(255, 250, 253, 0.96)';
+  trackCtx.fillRect(84, 0, 22, 1024);
+  trackCtx.fillRect(918, 0, 22, 1024);
+  // Hot-pink & cream dashed lane dividers
+  trackCtx.fillStyle = '#fff08a';
+  for (let y = 20; y < 1024; y += 148) {
+    trackCtx.fillRect(366, y, 18, 86);
+    trackCtx.fillRect(640, y, 18, 86);
   }
   const trackBed = finalizeTexture(trackC, 1, 2, maxAnisotropy);
+
+  // 4a-1. Glowing pink-violet Subway tunnel wall tile texture
+  const [tunC, tunCtx] = makeCanvas(512, 512);
+  const tunGrad = tunCtx.createLinearGradient(0, 0, 0, 512);
+  tunGrad.addColorStop(0, '#5a1f6e');
+  tunGrad.addColorStop(0.5, '#8c2d8a');
+  tunGrad.addColorStop(1, '#c84b96');
+  tunCtx.fillStyle = tunGrad;
+  tunCtx.fillRect(0, 0, 512, 512);
+  // Glossy ceramic subway tiles
+  for (let row = 0; row < 8; row++) {
+    const y = row * 64;
+    const off = (row % 2) * 32;
+    for (let x = -32; x < 544; x += 64) {
+      tunCtx.fillStyle = 'rgba(255, 200, 238, 0.14)';
+      tunCtx.fillRect(x + off + 4, y + 4, 56, 56);
+    }
+    tunCtx.fillStyle = 'rgba(40, 10, 52, 0.28)';
+    tunCtx.fillRect(0, y, 512, 4);
+  }
+  // Bright luminous pink neon speed ribbon along mid-wall
+  tunCtx.fillStyle = '#ff9ee8';
+  tunCtx.fillRect(0, 224, 512, 24);
+  tunCtx.fillStyle = '#fff4c2';
+  tunCtx.fillRect(0, 232, 512, 8);
+  const tunnelWall = finalizeTexture(tunC, 2, 1, maxAnisotropy);
+
+  // 4a-2. Ultra-glossy pink crystal Slipper slide track with forward chevrons!
+  const [slipC, slipCtx] = makeCanvas(1024, 1024);
+  const slipGrad = slipCtx.createLinearGradient(0, 0, 1024, 0);
+  slipGrad.addColorStop(0, '#ff4d9e');
+  slipGrad.addColorStop(0.25, '#ffb3da');
+  slipGrad.addColorStop(0.5, '#ffdcf0');
+  slipGrad.addColorStop(0.75, '#ffb3da');
+  slipGrad.addColorStop(1, '#ff4d9e');
+  slipCtx.fillStyle = slipGrad;
+  slipCtx.fillRect(0, 0, 1024, 1024);
+  // Crisp gleaming icy sheen chevrons pointing forward
+  for (let y = 0; y < 1024; y += 256) {
+    slipCtx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    slipCtx.lineWidth = 28;
+    for (const laneCenter of [210, 512, 814]) {
+      slipCtx.beginPath();
+      slipCtx.moveTo(laneCenter - 92, y + 168);
+      slipCtx.lineTo(laneCenter, y + 64);
+      slipCtx.lineTo(laneCenter + 92, y + 168);
+      slipCtx.stroke();
+    }
+    slipCtx.strokeStyle = 'rgba(255, 77, 158, 0.45)';
+    slipCtx.lineWidth = 10;
+    for (const laneCenter of [210, 512, 814]) {
+      slipCtx.beginPath();
+      slipCtx.moveTo(laneCenter - 92, y + 218);
+      slipCtx.lineTo(laneCenter, y + 114);
+      slipCtx.lineTo(laneCenter + 92, y + 218);
+      slipCtx.stroke();
+    }
+  }
+  slipCtx.fillStyle = '#ffffff';
+  slipCtx.fillRect(88, 0, 18, 1024);
+  slipCtx.fillRect(918, 0, 18, 1024);
+  const slipperTrack = finalizeTexture(slipC, 1, 2, maxAnisotropy);
+
+  // 4a-3. Dreamy elevated Skyway glass road high above fluffy pink clouds!
+  const [skywC, skywCtx] = makeCanvas(1024, 1024);
+  const skywGrad = skywCtx.createLinearGradient(0, 0, 1024, 0);
+  skywGrad.addColorStop(0, '#ff85c0');
+  skywGrad.addColorStop(0.18, '#ffe6f2');
+  skywGrad.addColorStop(0.5, '#fff9fc');
+  skywGrad.addColorStop(0.82, '#ffe6f2');
+  skywGrad.addColorStop(1, '#ff85c0');
+  skywCtx.fillStyle = skywGrad;
+  skywCtx.fillRect(0, 0, 1024, 1024);
+  // Subtle rainbow-pink glass panel seams
+  for (let y = 0; y < 1024; y += 128) {
+    skywCtx.fillStyle = 'rgba(255, 117, 182, 0.25)';
+    skywCtx.fillRect(88, y, 848, 8);
+  }
+  // Twinkling gold star lane markers
+  skywCtx.fillStyle = '#ff69b4';
+  for (let y = 32; y < 1024; y += 160) {
+    skywCtx.fillRect(364, y, 16, 92);
+    skywCtx.fillRect(644, y, 16, 92);
+  }
+  skywCtx.fillStyle = '#ffcf40';
+  for (let i = 0; i < 24; i++) {
+    const sx = 140 + ((i * 197) % 744);
+    const sy = 40 + ((i * 233) % 944);
+    skywCtx.beginPath();
+    skywCtx.arc(sx, sy, 8, 0, Math.PI * 2);
+    skywCtx.fill();
+  }
+  skywCtx.fillStyle = '#ff4da6';
+  skywCtx.fillRect(82, 0, 26, 1024);
+  skywCtx.fillRect(916, 0, 26, 1024);
+  const skywayTrack = finalizeTexture(skywC, 1, 2, maxAnisotropy);
 
   // 4b. HD Rural Bangladeshi muddy/brick-dust village dirt road (কাঁচা রাস্তা)
   const [dirtC, dirtCtx] = makeCanvas(1024, 1024);
@@ -369,35 +468,35 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
   const windowFacadeWarm = makeWindowTex(true);
   const windowFacadeCool = makeWindowTex(false);
 
-  // 10. HD Warm sunny tropical Bangladesh sky dome with golden horizon & fluffy clouds
+  // 10. HD Dreamy pastel cotton-candy pink & sunny peach sky dome with soft fluffy clouds
   const [skyC, skyCtx] = makeCanvas(1024, 512);
   const skyGrad = skyCtx.createLinearGradient(0, 0, 0, 512);
-  skyGrad.addColorStop(0, '#2c8ae0');
-  skyGrad.addColorStop(0.45, '#6ec2fa');
-  skyGrad.addColorStop(0.76, '#c7e9ff');
-  skyGrad.addColorStop(1, '#fff3cf');
+  skyGrad.addColorStop(0, '#c2529e');
+  skyGrad.addColorStop(0.32, '#f584c0');
+  skyGrad.addColorStop(0.66, '#ffc2e2');
+  skyGrad.addColorStop(1, '#fff1db');
   skyCtx.fillStyle = skyGrad;
   skyCtx.fillRect(0, 0, 1024, 512);
-  // Warm golden Bengal sun glow near horizon
-  const sunGlow = skyCtx.createRadialGradient(540, 295, 16, 540, 295, 220);
-  sunGlow.addColorStop(0, 'rgba(255, 248, 204, 0.85)');
-  sunGlow.addColorStop(0.35, 'rgba(255, 232, 168, 0.34)');
-  sunGlow.addColorStop(1, 'rgba(255, 232, 168, 0)');
+  // Warm golden-rose sun glow near horizon
+  const sunGlow = skyCtx.createRadialGradient(540, 295, 16, 540, 295, 240);
+  sunGlow.addColorStop(0, 'rgba(255, 250, 224, 0.92)');
+  sunGlow.addColorStop(0.38, 'rgba(255, 214, 232, 0.42)');
+  sunGlow.addColorStop(1, 'rgba(255, 214, 232, 0)');
   skyCtx.fillStyle = sunGlow;
   skyCtx.fillRect(0, 0, 1024, 512);
-  // Soft painterly clouds
-  for (let i = 0; i < 12; i++) {
+  // Soft cotton-candy clouds
+  for (let i = 0; i < 14; i++) {
     const cx = (i * 107 + 45) % 1024;
-    const cy = 98 + (i % 4) * 38;
+    const cy = 92 + (i % 4) * 38;
     const rw = 94 + (i % 3) * 38;
     const rh = 24 + (i % 2) * 12;
     skyCtx.save();
     skyCtx.translate(cx, cy);
     skyCtx.scale(rw / rh, 1);
     const cGrad = skyCtx.createRadialGradient(0, 0, 2, 0, 0, rh);
-    cGrad.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
-    cGrad.addColorStop(0.55, 'rgba(248, 252, 255, 0.28)');
-    cGrad.addColorStop(1, 'rgba(248, 252, 255, 0)');
+    cGrad.addColorStop(0, 'rgba(255, 248, 252, 0.78)');
+    cGrad.addColorStop(0.55, 'rgba(255, 224, 240, 0.36)');
+    cGrad.addColorStop(1, 'rgba(255, 224, 240, 0)');
     skyCtx.fillStyle = cGrad;
     skyCtx.beginPath();
     skyCtx.arc(0, 0, rh, 0, Math.PI * 2);
@@ -592,6 +691,9 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
     scarfPattern,
     beanieKnit,
     trackBed,
+    tunnelWall,
+    slipperTrack,
+    skywayTrack,
     dirtRoad,
     grassBank,
     canalWater,
@@ -611,6 +713,9 @@ export function createGameTextures(maxAnisotropy = 8): GameTextureSet {
       scarfPattern.dispose();
       beanieKnit.dispose();
       trackBed.dispose();
+      tunnelWall.dispose();
+      slipperTrack.dispose();
+      skywayTrack.dispose();
       dirtRoad.dispose();
       grassBank.dispose();
       canalWater.dispose();

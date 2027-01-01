@@ -41,8 +41,13 @@ export const BUNDLED_VOICE_FALLBACK_BY_EVENT: Readonly<Record<string, string>> =
   hit_1: "hit_1_0.mp3",
   gameover: "gameover_0.mp3",
   ground_highway: "ground_highway_0.mp3",
+  ground_broken: "hit_2_0.mp3",
+  ground_tunnel: "powerup_0.mp3",
+  ground_slipper: "board_save_1.mp3",
+  ground_skyway: "jump_1.mp3",
   ground_dirt: "ground_highway_1.mp3",
   ground_river: "ground_river_0.mp3",
+  pit_fall: "hit_1_0.mp3",
   place: "place_4.mp3",
   idle: "idle_1.mp3",
 };

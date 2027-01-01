@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { formatScore, isNanaBariPlace, PLACES } from '../game/rules';
+import { formatScore, getGroundLabel, isNanaBariPlace, PLACES } from '../game/rules';
 import type { HudSnapshot } from '../game/types';
 import {
   CrownCoinIcon,
@@ -274,15 +274,26 @@ export function GameOverlay({
                 className="hidden sm:flex flex-col items-center pointer-events-none"
               >
                 <div
-                  className={`flex items-center gap-2 rounded-2xl border-3 px-6 py-2 shadow-[0_5px_0_#073524] whitespace-nowrap ${
-                    hud.isNanaBari
-                      ? 'border-[#ffe252] bg-[#0b7346]/96'
-                      : 'border-white bg-[#0d6e4a]/95'
+                  className={`flex items-center gap-2 rounded-2xl border-3 px-6 py-2 shadow-[0_5px_0_#6e1446] whitespace-nowrap ${
+                    hud.groundKind === 'broken'
+                      ? 'border-[#ffdd55] bg-[#a8182e]/96'
+                      : hud.groundKind === 'tunnel'
+                        ? 'border-[#ff9ee6] bg-[#6f1e78]/95'
+                        : hud.groundKind === 'skyway'
+                          ? 'border-[#fff0fa] bg-[#e03e8c]/95'
+                          : hud.groundKind === 'slipper'
+                            ? 'border-[#ffd1f0] bg-[#d82e78]/95'
+                            : hud.isNanaBari
+                              ? 'border-[#ffe252] bg-[#0b7346]/96'
+                              : 'border-[#ffc2e2] bg-[#b52267]/95'
                   }`}
                 >
                   <MapPin className="h-7 w-7 shrink-0 text-[#ffde4d]" />
                   <span className="text-3xl font-extrabold tracking-wide text-white leading-none drop-shadow-[0_2px_0_rgba(0,0,0,0.4)]">
                     {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+                  </span>
+                  <span className="ml-1 rounded-lg bg-white/22 px-2 py-0.5 text-sm font-bold text-[#fff8fc]">
+                    {getGroundLabel(hud.groundKind)}
                   </span>
                   {hud.isNanaBari && (
                     <span className="ml-1 flex items-center gap-0.5 rounded-lg bg-[#d92d4f] px-2 py-0.5 text-sm font-bold text-[#fff4c2]">
@@ -350,15 +361,26 @@ export function GameOverlay({
             {/* Mobile-only clean centered highway signboard below Row 1 (zero overlap!) */}
             <div className="flex sm:hidden justify-center w-full pointer-events-none">
               <div
-                className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1 shadow-[0_3px_0_#073524] whitespace-nowrap ${
-                  hud.isNanaBari
-                    ? 'border-[#ffe252] bg-[#0b7346]/95'
-                    : 'border-white bg-[#0d6e4a]/95'
+                className={`flex items-center gap-1.5 rounded-xl border-2 px-3 py-1 shadow-[0_3px_0_#6e1446] whitespace-nowrap ${
+                  hud.groundKind === 'broken'
+                    ? 'border-[#ffdd55] bg-[#a8182e]/96'
+                    : hud.groundKind === 'tunnel'
+                      ? 'border-[#ff9ee6] bg-[#6f1e78]/95'
+                      : hud.groundKind === 'skyway'
+                        ? 'border-[#fff0fa] bg-[#e03e8c]/95'
+                        : hud.groundKind === 'slipper'
+                          ? 'border-[#ffd1f0] bg-[#d82e78]/95'
+                          : hud.isNanaBari
+                            ? 'border-[#ffe252] bg-[#0b7346]/95'
+                            : 'border-[#ffc2e2] bg-[#b52267]/95'
                 }`}
               >
                 <MapPin className="h-4 w-4 shrink-0 text-[#ffde4d]" />
-                <span className="text-sm font-extrabold tracking-wide text-white leading-none">
+                <span className="text-xs font-extrabold tracking-wide text-white leading-none">
                   {toBengaliNum(hud.placeIndex + 1)}। {hud.placeName}
+                </span>
+                <span className="rounded bg-white/22 px-1.5 py-0.5 text-[10px] font-bold text-[#fff8fc] leading-none">
+                  {getGroundLabel(hud.groundKind)}
                 </span>
                 {hud.isNanaBari && (
                   <span className="ml-0.5 flex items-center gap-0.5 rounded bg-[#d92d4f] px-1.5 py-0.5 text-[10px] font-bold text-[#fff4c2]">
@@ -558,7 +580,9 @@ export function GameOverlay({
               </div>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-bold text-white hud-stroke">আম্মু ধরে ফেলেছে!</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white hud-stroke">
+              {hud.crashReason === 'pit' ? 'খাদে পড়ে গেছো!' : 'আম্মু ধরে ফেলেছে!'}
+            </h2>
 
             <p className="mt-1 flex items-center gap-1 text-sm font-bold text-[#ffe57f] hud-stroke-sm">
               <MapPin className="h-4 w-4" />

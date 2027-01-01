@@ -566,6 +566,148 @@ export function buildObstacleMesh(
     return g;
   }
 
+  if (kind === 'broken_pit') {
+    // Deep collapsed chasm gap (খাদ) framed with jagged cracked slabs, hazard stripes & glowing beacons
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: textures.hazardStripe,
+      color: 0xffffff,
+      roughness: 0.48,
+    });
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: 0x9b3e6e,
+      roughness: 0.85,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x240b24,
+      emissive: 0x160418,
+      emissiveIntensity: 0.6,
+      roughness: 0.95,
+    });
+    const abyssMat = new THREE.MeshBasicMaterial({
+      color: 0x0b020f,
+    });
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: 0xffd23f,
+    });
+    const redGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b6b,
+    });
+
+    const pitW = 2.66;
+    const pitL = Math.max(4.4, length);
+
+    // Pitch-dark abyss floor deep inside the chasm so the drop-off reads unmistakably!
+    const abyssFloor = new THREE.Mesh(new THREE.PlaneGeometry(pitW + 0.1, pitL + 0.1), abyssMat);
+    abyssFloor.rotation.x = -Math.PI / 2;
+    abyssFloor.position.y = -3.4;
+    g.add(abyssFloor);
+
+    // Dark vertical inner chasm walls on all 4 sides descending downward
+    const wallH = 3.55;
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(pitW, wallH, 0.16), wallMat);
+    frontWall.position.set(0, -wallH * 0.5, pitL * 0.5);
+    g.add(frontWall);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(pitW, wallH, 0.16), wallMat);
+    backWall.position.set(0, -wallH * 0.5, -pitL * 0.5);
+    g.add(backWall);
+    for (const sx of [-pitW * 0.5, pitW * 0.5]) {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallH, pitL), wallMat);
+      sideWall.position.set(sx, -wallH * 0.5, 0);
+      g.add(sideWall);
+    }
+
+    // Bright yellow-and-black hazard caution lip along front & back drop edges
+    for (const sz of [pitL * 0.5 + 0.18, -pitL * 0.5 - 0.18]) {
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(pitW + 0.25, 0.2, 0.42), hazardMat);
+      lip.position.set(0, -0.02, sz);
+      g.add(lip);
+    }
+
+    // Jagged cracked concrete edge teeth overhanging the front & back lip
+    for (let j = -2; j <= 2; j++) {
+      const toothF = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.22, 0.45 + (Math.abs(j) % 2) * 0.24),
+        slabMat
+      );
+      toothF.position.set(j * 0.5, -0.06, pitL * 0.5 - 0.08);
+      toothF.rotation.x = 0.22 + (Math.abs(j) % 2) * 0.12;
+      g.add(toothF);
+
+      const toothB = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.22, 0.4 + ((j + 2) % 2) * 0.22),
+        slabMat
+      );
+      toothB.position.set(j * 0.5, -0.06, -pitL * 0.5 + 0.08);
+      toothB.rotation.x = -0.22;
+      g.add(toothB);
+    }
+
+    // Subtle glowing amber/red corner caution beacons on the front rim so kids spot the pit from afar
+    for (const sx of [-pitW * 0.48, pitW * 0.48]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.62, 6), hazardMat);
+      post.position.set(sx, 0.31, pitL * 0.5 + 0.24);
+      g.add(post);
+
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 8, 8),
+        sx < 0 ? beaconMat : redGlowMat
+      );
+      bulb.position.set(sx, 0.66, pitL * 0.5 + 0.24);
+      g.add(bulb);
+    }
+
+    return g;
+  }
+
+  if (kind === 'rolling_drum') {
+    // Fast spinning Subway Surfers–style hot-pink & gold hazard roller drum
+    const drumGroup = new THREE.Group();
+    drumGroup.name = 'spinner';
+    drumGroup.position.y = 0.56;
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xff2f8a,
+      emissive: 0xa80e56,
+      emissiveIntensity: 0.22,
+      roughness: 0.28,
+      metalness: 0.22,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      map: textures.hazardStripe,
+      color: 0xffffff,
+      roughness: 0.45,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      roughness: 0.26,
+      metalness: 0.55,
+    });
+
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 2.22, 14), bodyMat);
+    core.rotation.z = Math.PI / 2;
+    core.castShadow = true;
+    drumGroup.add(core);
+
+    // Center & outer hazard stripe rings so rotation reads clearly!
+    for (const rx of [-0.72, 0, 0.72]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.36, 14), bandMat);
+      band.rotation.z = Math.PI / 2;
+      band.position.x = rx;
+      drumGroup.add(band);
+    }
+
+    // Golden spoked end-caps
+    for (const sx of [-1.14, 1.14]) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 12), capMat);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.x = sx;
+      drumGroup.add(cap);
+    }
+
+    g.add(drumGroup);
+    return g;
+  }
+
   if (kind === 'high_barrier') {
     // Festive Bangladeshi village bamboo arch (বাঁশের তোরণ) with red/green cloth banner
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0xb99445, roughness: 0.78 });

@@ -8,7 +8,9 @@ export type ObstacleKind =
   | 'train_holiday'    // colorful Bangladeshi passenger bus
   | 'train_boxcar'     // private car / microbus / CNG
   | 'train_ramp'       // climbable ramp bus/truck
-  | 'ice_floe';        // wooden Bangladeshi boat (nouka) crossing the river
+  | 'ice_floe'         // wooden Bangladeshi boat (nouka) crossing the river
+  | 'broken_pit'       // deep collapsed chasm gap — dodge aside or jump or fall in!
+  | 'rolling_drum';    // fast spinning Subway Surfers–style rolling hazard barrel
 
 export type PickupKind =
   | 'coin'
@@ -17,7 +19,7 @@ export type PickupKind =
   | 'power_magnet'
   | 'power_board';
 
-export type GroundKind = 'highway' | 'dirt' | 'river';
+export type GroundKind = 'highway' | 'broken' | 'tunnel' | 'slipper' | 'skyway' | 'dirt' | 'river';
 
 export interface ObstacleEntity {
   id: number;
@@ -73,7 +75,7 @@ export interface HudSnapshot {
   commentaryText: string | null;
   commentaryError: string | null;
   newRecord: boolean;
-  crashReason: 'train' | 'barrier' | 'water' | null;
+  crashReason: 'train' | 'barrier' | 'water' | 'pit' | null;
   muted: boolean;
   toastText: string | null;
 }
@@ -96,7 +98,7 @@ export interface PlayerCollisionState {
 }
 
 export interface CollisionResult {
-  type: 'none' | 'top' | 'stumble' | 'crash';
+  type: 'none' | 'top' | 'stumble' | 'crash' | 'pit';
   surfaceY: number;
   obstacleId?: number;
 }

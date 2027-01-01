@@ -9,8 +9,11 @@ import {
   computeScoreIncrement,
   computeSpeed,
   evaluateObstacleCollision,
+  findSafeLaneAtZ,
   formatScore,
+  getBiomeSpeedBonus,
   getEffectiveMultiplier,
+  getGroundLabel,
   loadSavedProgress,
   LOCATION_DISTANCE,
   MAX_SPEED,
@@ -168,14 +171,50 @@ test('bumpy village dirt road elevation joins cleanly at chunk seams', async () 
   assert.ok(computeRoadBumpOffset('dirt', 0.25) > 0.1);
 });
 
-test('pickTrackPattern always leaves valid highway, dirt road, and river boat chunks', () => {
+test('pickTrackPattern showcases pink highway, broken chasm, tunnel, slipper, skyway and rotates all 7 biomes', () => {
   const c0 = pickTrackPattern(0);
   const c1 = pickTrackPattern(1);
   const c2 = pickTrackPattern(2);
+  const c3 = pickTrackPattern(3);
+  const c4 = pickTrackPattern(4);
   assert.equal(c0.ground, 'highway');
-  assert.equal(c1.ground, 'dirt');
-  assert.equal(c2.ground, 'river');
-  assert.ok(c2.obstacles.some((o) => o.kind === 'ice_floe'));
+  assert.equal(c1.ground, 'broken');
+  assert.equal(c2.ground, 'tunnel');
+  assert.equal(c3.ground, 'slipper');
+  assert.equal(c4.ground, 'skyway');
+
+  const seen = new Set<string>();
+  let riverChunk = null;
+  for (let i = 0; i < 14; i++) {
+    const p = pickTrackPattern(i);
+    seen.add(p.ground);
+    if (p.ground === 'river' && !riverChunk) riverChunk = p;
+
+    // Guarantee EVERY broken_pit z-row leaves at least 1 solid safe lane!
+    const pitOffsets = [...new Set(p.obstacles.filter((o) => o.kind === 'broken_pit').map((o) => o.zOffset))];
+    for (const zOff of pitOffsets) {
+      const blockedLanes = new Set(
+        p.obstacles
+          .filter((o) => o.kind === 'broken_pit' && Math.abs(o.zOffset - zOff) < 4)
+          .map((o) => o.lane)
+      );
+      assert.ok(blockedLanes.size < 3, `Chunk ${p.id} at zOffset=${zOff} blocked all 3 lanes with pits!`);
+    }
+  }
+  assert.deepEqual(
+    [...seen].sort(),
+    ['broken', 'dirt', 'highway', 'river', 'skyway', 'slipper', 'tunnel']
+  );
+  assert.ok(riverChunk && riverChunk.obstacles.some((o) => o.kind === 'ice_floe'));
+
+  assert.equal(getBiomeSpeedBonus('slipper'), 2.8);
+  assert.equal(getBiomeSpeedBonus('skyway'), 1.3);
+  assert.equal(getBiomeSpeedBonus('broken'), 0.8);
+  assert.equal(getBiomeSpeedBonus('highway'), 0);
+  assert.equal(getGroundLabel('broken'), 'ভাঙা রাস্তা');
+  assert.equal(getGroundLabel('tunnel'), 'টানেল পথ');
+  assert.equal(getGroundLabel('slipper'), 'স্লিপার পথ');
+  assert.equal(getGroundLabel('skyway'), 'আকাশ পথ');
 
   const boat = makeObs({ kind: 'ice_floe', lane: 1, z: -10, length: 7.5, width: 2.45, height: 0.32 });
   const ride = evaluateObstacleCollision(
@@ -184,6 +223,56 @@ test('pickTrackPattern always leaves valid highway, dirt road, and river boat ch
   );
   assert.equal(ride.type, 'top');
   assert.equal(ride.surfaceY, 0.32);
+});
+
+test('broken_pit drops player into chasm unless jumping or dodging, and findSafeLaneAtZ picks solid lane', () => {
+  const pit = makeObs({ kind: 'broken_pit', lane: 1, z: 0, length: 6.5, width: 2.55, height: 0.2 });
+
+  const fell = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0, z: 0, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    pit
+  );
+  assert.equal(fell.type, 'pit');
+
+  const jumped = evaluateObstacleCollision(
+    { lane: 1, x: LANE_X[1], y: 0.9, z: 0, vy: 2, rolling: false, height: PLAYER_BASE_HEIGHT },
+    pit
+  );
+  assert.equal(jumped.type, 'none');
+
+  const dodged = evaluateObstacleCollision(
+    { lane: 2, x: LANE_X[2], y: 0, z: 0, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+    pit
+  );
+  assert.equal(dodged.type, 'none');
+
+  const safe = findSafeLaneAtZ(
+    [
+      makeObs({ kind: 'broken_pit', lane: 1, z: 0, length: 6.5 }),
+      makeObs({ kind: 'broken_pit', lane: 0, z: 0, length: 6.5 }),
+    ],
+    1,
+    0
+  );
+  assert.equal(safe, 2);
+});
+
+test('rolling_drum crashes when standing and clears cleanly when jumping over', () => {
+  const drum = makeObs({ kind: 'rolling_drum', lane: 1, z: -5, length: 1.4, width: 2.25, height: 1.12 });
+  assert.equal(
+    evaluateObstacleCollision(
+      { lane: 1, x: LANE_X[1], y: 0, z: -5, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+      drum
+    ).type,
+    'crash'
+  );
+  assert.equal(
+    evaluateObstacleCollision(
+      { lane: 1, x: LANE_X[1], y: 0.95, z: -5, vy: 0, rolling: false, height: PLAYER_BASE_HEIGHT },
+      drum
+    ).type,
+    'none'
+  );
 });
 
 test('saveProgress and loadSavedProgress round-trip cleanly', () => {
