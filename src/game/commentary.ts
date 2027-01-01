@@ -527,6 +527,14 @@ export class KidCommentary {
         return null;
       }
 
+      const contentType = resp.headers?.get?.('content-type') ?? '';
+      if (contentType && !contentType.includes('application/json')) {
+        // Likely an auth/login redirect HTML page (e.g. un-published dev URL)
+        this.networkBackoffUntil = Date.now() + 60_000;
+        this.voiceError = null;
+        return null;
+      }
+
       const data = (await resp.json()) as {
         audio?: string | null;
         mimeType?: string | null;
@@ -535,9 +543,7 @@ export class KidCommentary {
       };
 
       if (!data.audio) {
-        this.voiceError = data.quotaLimited
-          ? 'ফোনের বাংলা ভয়েস চালু আছে।'
-          : data.error || null;
+        this.voiceError = data.quotaLimited ? null : data.error || null;
         return null;
       }
 
@@ -675,8 +681,8 @@ export class KidCommentary {
         this.voiceError = null;
         this.setSpeaking(true);
         const started = speakViaAndroidTts(text, {
-          pitch: 1.24,
-          rate: 1.03,
+          pitch: 1.04,
+          rate: 0.95,
           onDone: done,
         });
         if (!started) {

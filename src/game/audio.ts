@@ -145,7 +145,7 @@ export class GameAudio {
       const freq = melody[this.bgmStep % melody.length];
       this.bgmStep++;
       if (freq > 0) {
-        const vol = this.bgmDucking ? 0.006 : 0.025;
+        const vol = this.bgmDucking ? 0.003 : 0.022;
         this.playTone(freq, 'triangle', 0.14, vol, 0.01);
       }
     }, 170);

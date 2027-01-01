@@ -1,16 +1,27 @@
 /**
  * Hands-free Talking Tom–style playful AI buddy controller.
  *
- * - Tap the mic ONCE to turn ON continuous live conversation mode (`handsFree: true`).
- * - Uses Web Audio AnalyserNode voice-activity detection (VAD) so as soon as the
- *   child speaks and pauses (~850ms), the clip is sent immediately to /api/talk
- *   (fast gemini-3.5-flash-lite + streaming gemini-3.8-flash-tts -> ~2.3s total!).
- * - Plays the cheerful Bengali voice reply through the unlocked AudioContext,
- *   then AUTOMATICALLY reopens listening after a brief echo guard (no re-tapping!).
+ * Works reliably BOTH on Web AND inside the packaged Android APK with ZERO login required:
+ * - When a published HTTPS backend (`/api/talk`) responds with real JSON, uses ultra-fast
+ *   Gemini multimodal audio/text reply + streaming Bengali WAV playback.
+ * - Inside the Android APK (offline, no `API_BASE_URL`, or if a server URL redirects to login),
+ *   uses native Android `SpeechRecognizer` (`bn-BD`) to hear ANY Bengali sentence the child
+ *   speaks + `buildPlayfulBengaliReply` + loud main-speaker `window.AndroidTTS`!
+ * - Releases/mutes the microphone track while speaking so Android never routes audio to the
+ *   quiet earpiece, then automatically resumes listening (no re-tapping!).
  */
 
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from './apiBase';
-import { hasAndroidTts, speakViaAndroidTts, stopAndroidTts } from './nativeTts';
+import {
+  hasAndroidSpeech,
+  hasAndroidTts,
+  isAndroidTtsReady,
+  speakViaAndroidTts,
+  startAndroidSpeech,
+  stopAndroidSpeech,
+  stopAndroidTts,
+} from './nativeTts';
+import { buildPlayfulBengaliReply } from './offlineBuddy';
 import type { GroundKind } from './types';
 
 export type BuddyStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
@@ -47,11 +58,12 @@ export interface BuddyAudioPlayer {
   stopWav: () => void;
 }
 
-const VAD_THRESHOLD = 0.022;      // RMS loudness threshold to detect child speaking
+const VAD_THRESHOLD = 0.022;         // RMS loudness threshold to detect child speaking
 const SILENCE_AFTER_SPEECH_MS = 850; // Snappy pause detection so replies start immediately
-const MAX_SEGMENT_MS = 4500;      // Safety cap per spoken turn
-const ECHO_GUARD_MS = 320;        // Brief gap after buddy finishes speaking before listening again
+const MAX_SEGMENT_MS = 4500;         // Safety cap per spoken turn
+const ECHO_GUARD_MS = 380;           // Gap after buddy finishes speaking before listening again
 const MIN_BLOB_BYTES = 1100;
+const SERVER_BACKOFF_MS = 60_000;
 
 function pickSupportedRecorderMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -96,6 +108,7 @@ export class TalkingBuddyController {
   };
   private history: HistoryTurn[] = [];
   private stream: MediaStream | null = null;
+  private usingNativeSpeech = false;
   private vadCtx: AudioContext | null = null;
   private vadAnalyser: AnalyserNode | null = null;
   private vadTimer: number | null = null;
@@ -109,6 +122,7 @@ export class TalkingBuddyController {
   private activeAudio: HTMLAudioElement | null = null;
   private abortCtrl: AbortController | null = null;
   private clearBubbleTimer: number | null = null;
+  private serverBackoffUntil = 0;
   private lastContext: BuddyGameContext = {
     placeName: 'বরিশাল',
     isNanaBari: false,
@@ -139,6 +153,11 @@ export class TalkingBuddyController {
 
   private currentContext(): BuddyGameContext {
     return this.getContextFn ? this.getContextFn() : this.lastContext;
+  }
+
+  private shouldUseNativeSpeechNow(): boolean {
+    if (!hasAndroidSpeech()) return false;
+    return !getApiBaseUrl() || Date.now() < this.serverBackoffUntil;
   }
 
   private emit(patch: Partial<BuddyState>): void {
@@ -184,6 +203,8 @@ export class TalkingBuddyController {
     this.discardCurrentSegment = true;
     this.stopRecorderOnly();
     this.releaseMicStream();
+    stopAndroidSpeech();
+    this.usingNativeSpeech = false;
     this.stopAudioPlayback();
     this.clearBubbleTimeout();
     if (this.abortCtrl) {
@@ -203,7 +224,25 @@ export class TalkingBuddyController {
     this.clearBubbleTimeout();
     this.clearResumeTimer();
 
+    // 1. Inside Android APK without a reachable published API server:
+    //    use native Android SpeechRecognizer directly (zero login, zero earpiece bug, ANY Bengali words!)
+    if (this.shouldUseNativeSpeechNow()) {
+      this.usingNativeSpeech = true;
+      this.onAudioFocusChange(true);
+      this.emit({ handsFree: true, error: null });
+      this.startNativeSpeechTurn();
+      return;
+    }
+
+    this.usingNativeSpeech = false;
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      if (hasAndroidSpeech()) {
+        this.usingNativeSpeech = true;
+        this.onAudioFocusChange(true);
+        this.emit({ handsFree: true, error: null });
+        this.startNativeSpeechTurn();
+        return;
+      }
       this.emit({
         status: 'error',
         handsFree: false,
@@ -214,6 +253,13 @@ export class TalkingBuddyController {
     }
 
     if (typeof MediaRecorder === 'undefined') {
+      if (hasAndroidSpeech()) {
+        this.usingNativeSpeech = true;
+        this.onAudioFocusChange(true);
+        this.emit({ handsFree: true, error: null });
+        this.startNativeSpeechTurn();
+        return;
+      }
       this.emit({
         status: 'error',
         handsFree: false,
@@ -238,6 +284,14 @@ export class TalkingBuddyController {
       this.startNextListeningSegment();
     } catch (err) {
       this.releaseMicStream();
+      if (hasAndroidSpeech()) {
+        // Fallback seamlessly to native SpeechRecognizer if WebView getUserMedia declined
+        this.usingNativeSpeech = true;
+        this.onAudioFocusChange(true);
+        this.emit({ handsFree: true, error: null });
+        this.startNativeSpeechTurn();
+        return;
+      }
       this.onAudioFocusChange(false);
       const isDenied =
         err instanceof DOMException &&
@@ -250,6 +304,79 @@ export class TalkingBuddyController {
           ? 'মাইক্রোফোনের অনুমতি (Allow) দাও, তাহলে একবার চাপলেই টকিং বন্ধু সবসময় শুনবে!'
           : 'মাইক্রোফোন চালু করা যায়নি। আবার চেষ্টা করো বাবু!',
       });
+    }
+  }
+
+  private startNativeSpeechTurn(): void {
+    if (!this.state.handsFree) return;
+    this.clearResumeTimer();
+    this.stopAudioPlayback();
+    this.onAudioFocusChange(true);
+    this.emit({ status: 'listening', error: null });
+
+    const started = startAndroidSpeech('bn-BD', {
+      onReady: () => {
+        if (this.state.handsFree && this.state.status === 'listening') {
+          this.emit({ status: 'listening', error: null });
+        }
+      },
+      onResult: (transcript: string) => {
+        if (!this.state.handsFree) return;
+        stopAndroidSpeech();
+        const cleaned = transcript.trim();
+        if (!cleaned) {
+          this.resumeNativeSpeechAfter(400);
+          return;
+        }
+        const ctx = this.currentContext();
+        // If a valid HTTPS server is online & not backed off, try live AI text reply; else instant Bengali reply!
+        if (getApiBaseUrl() && Date.now() >= this.serverBackoffUntil) {
+          this.emit({ status: 'thinking', heard: cleaned, reply: null, error: null });
+          void this.requestBuddy({ text: cleaned }, ctx);
+        } else {
+          this.respondOfflineWithText(cleaned, ctx);
+        }
+      },
+      onError: (code: number) => {
+        if (!this.state.handsFree) return;
+        stopAndroidSpeech();
+        // Code 9 = permission denied
+        if (code === 9) {
+          this.usingNativeSpeech = false;
+          this.onAudioFocusChange(false);
+          this.emit({
+            handsFree: false,
+            status: 'error',
+            panelOpen: true,
+            error: 'ফোনের Settings থেকে মাইক্রোফোনের অনুমতি (Allow) দাও বাবু!',
+          });
+          return;
+        }
+        // Code 6 (timeout) or 7 (no match): silently keep listening!
+        const delay = code === 6 || code === 7 ? 320 : 850;
+        this.resumeNativeSpeechAfter(delay);
+      },
+    });
+
+    if (!started) {
+      this.resumeNativeSpeechAfter(900);
+    }
+  }
+
+  private resumeNativeSpeechAfter(delayMs: number): void {
+    this.clearResumeTimer();
+    if (!this.state.handsFree) return;
+    this.resumeTimer = window.setTimeout(() => {
+      if (this.state.handsFree && this.usingNativeSpeech) {
+        this.startNativeSpeechTurn();
+      }
+    }, delayMs);
+  }
+
+  private setMicTracksEnabled(enabled: boolean): void {
+    if (!this.stream) return;
+    for (const t of this.stream.getTracks()) {
+      t.enabled = enabled;
     }
   }
 
@@ -290,8 +417,15 @@ export class TalkingBuddyController {
   }
 
   private startNextListeningSegment(): void {
-    if (!this.state.handsFree || !this.stream) return;
+    if (!this.state.handsFree) return;
+    if (this.usingNativeSpeech || (!this.stream && hasAndroidSpeech())) {
+      this.usingNativeSpeech = true;
+      this.startNativeSpeechTurn();
+      return;
+    }
+    if (!this.stream) return;
 
+    this.setMicTracksEnabled(true);
     this.stopVadLoop();
     this.stopRecorderOnly();
     this.discardCurrentSegment = false;
@@ -342,6 +476,8 @@ export class TalkingBuddyController {
         return;
       }
 
+      // Pause mic tracks while processing & speaking so Android routes audio to loudspeaker
+      this.setMicTracksEnabled(false);
       void this.sendAudio(blob, finalMime, this.currentContext());
     };
 
@@ -378,7 +514,6 @@ export class TalkingBuddyController {
           this.lastVoiceAt = now;
         }
       } else {
-        // Fallback when AnalyserNode is unavailable: send every 3.5s chunk
         if (elapsed >= 3500) {
           this.speechDetected = true;
           this.stopVadLoop();
@@ -387,21 +522,18 @@ export class TalkingBuddyController {
         return;
       }
 
-      // As soon as child finishes a sentence and pauses ~850ms, send IMMEDIATELY!
       if (this.speechDetected && now - this.lastVoiceAt >= SILENCE_AFTER_SPEECH_MS) {
         this.stopVadLoop();
         this.stopRecorderOnly();
         return;
       }
 
-      // Safety cap per sentence
       if (this.speechDetected && elapsed >= MAX_SEGMENT_MS) {
         this.stopVadLoop();
         this.stopRecorderOnly();
         return;
       }
 
-      // Keep buffer lean during long silence (recycle every 10s with zero API call)
       if (!this.speechDetected && elapsed >= 10_000) {
         this.stopVadLoop();
         this.stopRecorderOnly();
@@ -429,16 +561,22 @@ export class TalkingBuddyController {
 
   private scheduleAutoResumeListen(): void {
     this.clearResumeTimer();
-    if (!this.state.handsFree || !this.stream) {
+    if (!this.state.handsFree) {
       this.onAudioFocusChange(false);
       this.emit({ status: 'idle' });
       this.scheduleBubbleClear(6500);
       return;
     }
-    // Brief echo guard after buddy finishes talking so it never hears its own reply
     this.resumeTimer = window.setTimeout(() => {
-      if (this.state.handsFree && this.stream) {
+      if (!this.state.handsFree) return;
+      if (this.usingNativeSpeech || (!this.stream && hasAndroidSpeech())) {
+        this.usingNativeSpeech = true;
+        this.startNativeSpeechTurn();
+      } else if (this.stream) {
         this.startNextListeningSegment();
+      } else {
+        this.onAudioFocusChange(false);
+        this.emit({ status: 'idle' });
       }
     }, ECHO_GUARD_MS);
   }
@@ -460,6 +598,8 @@ export class TalkingBuddyController {
     this.stopVadLoop();
     this.discardCurrentSegment = true;
     this.stopRecorderOnly();
+    stopAndroidSpeech();
+    this.setMicTracksEnabled(false);
     this.stopAudioPlayback();
     this.clearBubbleTimeout();
     this.onAudioFocusChange(true);
@@ -478,19 +618,75 @@ export class TalkingBuddyController {
     this.emit({ status: 'thinking', error: null });
     try {
       const audioBase64 = await blobToBase64(blob);
-      await this.requestBuddy({ audioBase64, mimeType }, context);
+      await this.requestBuddy({ audioBase64, mimeType, rawBlob: blob }, context);
     } catch {
-      this.scheduleAutoResumeOrError('কথাটা পাঠানো যায়নি। আবার বলো বাবু!');
+      this.respondOfflineWithText('', context, blob);
+    }
+  }
+
+  private respondOfflineWithText(
+    heardText: string,
+    context: BuddyGameContext,
+    rawBlob?: Blob
+  ): void {
+    const { reply, mood } = buildPlayfulBengaliReply(heardText, context);
+    this.history.push(
+      { role: 'child', text: heardText || 'কথা!' },
+      { role: 'buddy', text: reply }
+    );
+    if (this.history.length > 8) {
+      this.history = this.history.slice(-8);
+    }
+    this.emit({
+      status: 'speaking',
+      heard: heardText || 'হ্যালো বন্ধু!',
+      reply,
+      mood,
+      error: null,
+    });
+
+    // If Android native TTS is unavailable/not ready AND we have the child's own voice clip,
+    // play it back in cute Talking Tom pitch-shifted voice!
+    if (rawBlob && (!hasAndroidTts() || !isAndroidTtsReady())) {
+      void this.playEchoBlob(rawBlob);
+      return;
+    }
+    this.speakFallbackReply(reply);
+  }
+
+  private async playEchoBlob(blob: Blob): Promise<void> {
+    try {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.volume = 1.0;
+      audio.playbackRate = this.state.funnyMode ? 1.38 : 1.05;
+      if ('preservesPitch' in audio) {
+        (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = false;
+      }
+      this.activeAudio = audio;
+      const done = () => {
+        if (this.activeAudio === audio) this.activeAudio = null;
+        URL.revokeObjectURL(url);
+        this.scheduleAutoResumeListen();
+      };
+      audio.addEventListener('ended', done, { once: true });
+      audio.addEventListener('error', () => {
+        URL.revokeObjectURL(url);
+        this.speakFallbackReply(this.state.reply || 'হাহাহা! দারুণ বলেছো বাবু!');
+      }, { once: true });
+      await audio.play();
+    } catch {
+      this.speakFallbackReply(this.state.reply || 'হাহাহা! দারুণ বলেছো বাবু!');
     }
   }
 
   private scheduleAutoResumeOrError(errMsg: string): void {
-    if (this.state.handsFree && this.stream) {
+    if (this.state.handsFree && (this.stream || this.usingNativeSpeech)) {
       this.emit({ status: 'error', error: errMsg });
       this.resumeTimer = window.setTimeout(() => {
-        if (this.state.handsFree && this.stream) {
-          this.startNextListeningSegment();
-        }
+        if (!this.state.handsFree) return;
+        if (this.usingNativeSpeech) this.startNativeSpeechTurn();
+        else if (this.stream) this.startNextListeningSegment();
       }, 1500);
       return;
     }
@@ -499,24 +695,17 @@ export class TalkingBuddyController {
   }
 
   private async requestBuddy(
-    payload: { text?: string; audioBase64?: string; mimeType?: string },
+    payload: { text?: string; audioBase64?: string; mimeType?: string; rawBlob?: Blob },
     context: BuddyGameContext
   ): Promise<void> {
-    if (isCapacitorNative() && !getApiBaseUrl()) {
-      const offlineReplies = [
-        'হাহাহা! দারুণ বলেছো নোহা! চলো জুহাকে নিয়ে নানাবাড়ি দৌড়াই!',
-        'ওয়াও বাবু! আম্মু কিন্তু পেছনে আসছে, জোরে লাফ দাও!',
-        'মজা! বেতাগী, ঝোপখালী, মোল্লাবাড়ি— ছুটছে দুই বোন!',
-      ];
-      const reply = offlineReplies[Math.floor(Math.random() * offlineReplies.length)];
-      this.emit({
-        status: 'speaking',
-        heard: payload.text || 'হ্যালো বন্ধু!',
-        reply,
-        mood: 'happy',
-        error: null,
-      });
-      this.speakFallbackReply(reply);
+    // Always work instantly inside APK even with zero API_BASE_URL, login, or internet!
+    if ((isCapacitorNative() && !getApiBaseUrl()) || Date.now() < this.serverBackoffUntil) {
+      if (hasAndroidSpeech() && this.stream) {
+        // Switch future turns to native SpeechRecognizer so we hear exact Bengali words
+        this.releaseMicStream();
+        this.usingNativeSpeech = true;
+      }
+      this.respondOfflineWithText(payload.text || '', context, payload.rawBlob);
       return;
     }
 
@@ -529,9 +718,11 @@ export class TalkingBuddyController {
     try {
       const resp = await fetch(resolveApiUrl('/api/talk'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
-          ...payload,
+          text: payload.text,
+          audioBase64: payload.audioBase64,
+          mimeType: payload.mimeType,
           voice: 'Puck',
           funnyMode: this.state.funnyMode,
           context,
@@ -540,8 +731,21 @@ export class TalkingBuddyController {
         signal: ctrl.signal,
       });
 
-      if (!resp.ok) {
-        const errBody = await resp.json().catch(() => ({} as { error?: string }));
+      const contentType = resp.headers?.get?.('content-type') ?? '';
+      if (!resp.ok || (contentType && !contentType.includes('application/json'))) {
+        // Likely un-published dev URL returning Google login HTML or server unavailable
+        this.serverBackoffUntil = Date.now() + SERVER_BACKOFF_MS;
+        if (isCapacitorNative() || hasAndroidTts()) {
+          if (hasAndroidSpeech() && this.stream) {
+            this.releaseMicStream();
+            this.usingNativeSpeech = true;
+          }
+          this.respondOfflineWithText(payload.text || '', context, payload.rawBlob);
+          return;
+        }
+        const errBody = contentType.includes('application/json')
+          ? await resp.json().catch(() => ({} as { error?: string }))
+          : {};
         this.scheduleAutoResumeOrError(errBody.error || 'টকিং বন্ধু একটু ব্যস্ত, আবার বলো!');
         return;
       }
@@ -554,6 +758,7 @@ export class TalkingBuddyController {
         mimeType?: string;
       };
 
+      this.serverBackoffUntil = 0;
       const heard = data.heard || payload.text || 'হ্যালো!';
       const reply = data.reply || 'হাহাহা! দারুণ বলেছো নোহা!';
       const mood: BuddyMood =
@@ -581,21 +786,13 @@ export class TalkingBuddyController {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      this.serverBackoffUntil = Date.now() + SERVER_BACKOFF_MS;
       if (isCapacitorNative() || hasAndroidTts()) {
-        const offlineReplies = [
-          'হাহাহা! দারুণ বলেছো নোহা! চলো জুহাকে নিয়ে নানাবাড়ি দৌড়াই!',
-          'ওয়াও বাবু! আম্মু কিন্তু পেছনে আসছে, জোরে লাফ দাও!',
-          'মজা! বেতাগী, ঝোপখালী, মোল্লাবাড়ি— ছুটছে দুই বোন!',
-        ];
-        const reply = offlineReplies[Math.floor(Math.random() * offlineReplies.length)];
-        this.emit({
-          status: 'speaking',
-          heard: payload.text || 'হ্যালো বন্ধু!',
-          reply,
-          mood: 'happy',
-          error: null,
-        });
-        this.speakFallbackReply(reply);
+        if (hasAndroidSpeech() && this.stream) {
+          this.releaseMicStream();
+          this.usingNativeSpeech = true;
+        }
+        this.respondOfflineWithText(payload.text || '', context, payload.rawBlob);
         return;
       }
       this.scheduleAutoResumeOrError('সার্ভারে সংযোগ হয়নি। একটু পরে আবার বলো!');
@@ -607,28 +804,24 @@ export class TalkingBuddyController {
   }
 
   private speakFallbackReply(text: string): void {
-    // Prefer native Android TextToSpeech inside Capacitor APK WebView
+    // Prefer native Android TextToSpeech inside Capacitor APK WebView (loud main speaker!)
     if (hasAndroidTts()) {
       const attemptSpeak = (remainingMs: number) => {
         if (this.state.status !== 'speaking') return;
-        const ready =
-          typeof window === 'undefined' ||
-          typeof window.AndroidTTS?.isReady !== 'function' ||
-          window.AndroidTTS.isReady();
-        if (!ready && remainingMs > 0) {
+        if (!isAndroidTtsReady() && remainingMs > 0) {
           window.setTimeout(() => attemptSpeak(remainingMs - 120), 120);
           return;
         }
         const started = speakViaAndroidTts(text, {
-          pitch: this.state.funnyMode ? 1.42 : 1.18,
-          rate: this.state.funnyMode ? 1.1 : 1.02,
+          pitch: this.state.funnyMode ? 1.22 : 1.04,
+          rate: this.state.funnyMode ? 1.0 : 0.95,
           onDone: () => this.scheduleAutoResumeListen(),
         });
         if (!started) {
           this.scheduleAutoResumeListen();
         }
       };
-      attemptSpeak(1200);
+      attemptSpeak(1400);
       return;
     }
 
@@ -648,59 +841,60 @@ export class TalkingBuddyController {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = bnVoice?.lang ?? 'bn-BD';
       if (bnVoice) utter.voice = bnVoice;
-      utter.pitch = this.state.funnyMode ? 1.52 : 1.22;
-      utter.rate = this.state.funnyMode ? 1.12 : 1.04;
+      utter.pitch = this.state.funnyMode ? 1.32 : 1.1;
+      utter.rate = this.state.funnyMode ? 1.04 : 0.96;
       utter.volume = 1.0;
 
       const finish = () => this.scheduleAutoResumeListen();
       utter.onend = finish;
       utter.onerror = finish;
+      window.setTimeout(finish, Math.max(3800, text.length * 145));
       synth.speak(utter);
     } catch {
       this.scheduleAutoResumeListen();
     }
   }
 
-  private async playReplyAudio(base64Wav: string, mime: string): Promise<void> {
+  private async playReplyAudio(base64: string, mimeType: string): Promise<void> {
     this.stopAudioPlayback();
     const rate = this.state.funnyMode ? 1.12 : 1.0;
-    const finish = () => this.scheduleAutoResumeListen();
 
     if (this.audioPlayer) {
-      const played = await this.audioPlayer.playWavBase64(base64Wav, rate, finish);
+      const played = await this.audioPlayer.playWavBase64(base64, rate, () => {
+        this.scheduleAutoResumeListen();
+      });
       if (played) return;
     }
 
     try {
-      const audio = new Audio(`data:${mime};base64,${base64Wav}`);
+      const audio = new Audio(`data:${mimeType};base64,${base64}`);
       audio.volume = 1.0;
       if (this.state.funnyMode) {
-        audio.preservesPitch = false;
         audio.playbackRate = rate;
+        if ('preservesPitch' in audio) {
+          (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = false;
+        }
       }
       this.activeAudio = audio;
-
-      const finishEl = () => {
+      const finish = () => {
         if (this.activeAudio === audio) {
           this.activeAudio = null;
         }
-        finish();
+        this.scheduleAutoResumeListen();
       };
-
-      audio.addEventListener('ended', finishEl, { once: true });
-      audio.addEventListener('error', finishEl, { once: true });
-
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => finishEl());
-      }
+      audio.addEventListener('ended', finish, { once: true });
+      audio.addEventListener('error', () => {
+        if (this.state.reply) this.speakFallbackReply(this.state.reply);
+        else finish();
+      }, { once: true });
+      await audio.play();
     } catch {
-      finish();
+      if (this.state.reply) this.speakFallbackReply(this.state.reply);
+      else this.scheduleAutoResumeListen();
     }
   }
 
   private stopAudioPlayback(): void {
-    stopAndroidTts();
     this.audioPlayer?.stopWav();
     if (this.activeAudio) {
       try {
@@ -711,15 +905,23 @@ export class TalkingBuddyController {
       }
       this.activeAudio = null;
     }
+    stopAndroidTts();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
   }
 
-  private scheduleBubbleClear(ms: number): void {
+  private scheduleBubbleClear(delayMs: number): void {
     this.clearBubbleTimeout();
     this.clearBubbleTimer = window.setTimeout(() => {
-      if (this.state.status === 'idle' && !this.state.handsFree) {
+      if (this.state.status === 'idle') {
         this.emit({ heard: null, reply: null });
       }
-    }, ms);
+    }, delayMs);
   }
 
   private clearBubbleTimeout(): void {
@@ -730,17 +932,6 @@ export class TalkingBuddyController {
   }
 
   public dispose(): void {
-    this.clearResumeTimer();
-    this.stopVadLoop();
-    this.discardCurrentSegment = true;
-    this.stopRecorderOnly();
-    this.releaseMicStream();
-    this.stopAudioPlayback();
-    this.clearBubbleTimeout();
-    if (this.abortCtrl) {
-      this.abortCtrl.abort();
-      this.abortCtrl = null;
-    }
-    this.onAudioFocusChange(false);
+    this.turnOffHandsFree();
   }
 }

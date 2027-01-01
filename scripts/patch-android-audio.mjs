@@ -6,11 +6,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 
-// 1. Patch AndroidManifest.xml: mic permissions + Android 11+ TTS_SERVICE <queries>
+// 1. Patch AndroidManifest.xml: internet + mic permissions + Android 11+ TTS & SpeechRecognizer <queries>
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 
 const permissions = [
+  '<uses-permission android:name="android.permission.INTERNET" />',
   '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
   '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
   '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
@@ -22,41 +23,70 @@ for (const perm of permissions) {
   }
 }
 
-const ttsQueryBlock = `    <queries>
+const queriesBlock = `    <queries>
         <package android:name="com.google.android.tts" />
+        <package android:name="com.google.android.googlequicksearchbox" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>`;
 
-if (!manifest.includes('android.intent.action.TTS_SERVICE')) {
-  manifest = manifest.replace('</manifest>', `${ttsQueryBlock}\n</manifest>`);
-} else if (!manifest.includes('com.google.android.tts')) {
-  manifest = manifest.replace(
-    '<queries>',
-    '<queries>\n        <package android:name="com.google.android.tts" />'
-  );
+if (!manifest.includes('<queries>')) {
+  manifest = manifest.replace('</manifest>', `${queriesBlock}\n</manifest>`);
+} else {
+  const additions = [];
+  if (!manifest.includes('com.google.android.tts')) {
+    additions.push('        <package android:name="com.google.android.tts" />');
+  }
+  if (!manifest.includes('com.google.android.googlequicksearchbox')) {
+    additions.push('        <package android:name="com.google.android.googlequicksearchbox" />');
+  }
+  if (!manifest.includes('android.intent.action.TTS_SERVICE')) {
+    additions.push(
+      '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>'
+    );
+  }
+  if (!manifest.includes('android.speech.RecognitionService')) {
+    additions.push(
+      '        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>'
+    );
+  }
+  if (additions.length > 0) {
+    manifest = manifest.replace('<queries>', `<queries>\n${additions.join('\n')}`);
+  }
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 2. Patch MainActivity.java:
 //    - Hardware WebGL acceleration for smooth 60 FPS gameplay on phones
-//    - Automatic audio playback + STREAM_MUSIC hardware volume control
-//    - Runtime RECORD_AUDIO permission + WebView mic grant for Talking Buddy
-//    - Native Android TextToSpeech JS bridge (window.AndroidTTS) for guaranteed Bengali voice inside APK!
+//    - Loud main-speaker audio playback (STREAM_MUSIC + AudioFocus + MODE_NORMAL)
+//    - Pending WebView PermissionRequest grant so FIRST mic Allow tap works immediately
+//    - Native Android TextToSpeech JS bridge (window.AndroidTTS) selecting clearest bn-BD/bn-IN Voice
+//    - Native Android SpeechRecognizer JS bridge (window.AndroidSpeech) for login-free ANY-word Bengali talk!
 const mainActivityDir = path.resolve('android/app/src/main/java/com/babu/winterrun');
 const mainActivityPath = path.join(mainActivityDir, 'MainActivity.java');
 
 const javaSrc = `package com.babu.winterrun;
 
 import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -67,35 +97,35 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Set;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
-    private static final String TAG = "BaburTTS";
+    private static final String TAG = "BaburVoice";
     private static final String GOOGLE_TTS_PKG = "com.google.android.tts";
     private static final int REQ_RECORD_AUDIO = 4001;
+
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
     private volatile TextToSpeech tts;
     private volatile boolean ttsReady = false;
     private volatile boolean bengaliAvailable = false;
     private boolean triedFallbackEngine = false;
     private String activeEnginePkg = GOOGLE_TTS_PKG;
 
+    private SpeechRecognizer speechRecognizer;
+    private PermissionRequest pendingMicRequest;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         // Initialize native Android TextToSpeech (prefer Google Speech Services for crisp bn-BD / bn-IN)
         initTtsEngine(true);
-
-        // Request Android runtime microphone permission for Talking Buddy
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(
-                    this,
-                    new String[]{Manifest.permission.RECORD_AUDIO},
-                    REQ_RECORD_AUDIO
-            );
-        }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
@@ -106,8 +136,9 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             settings.setDomStorageEnabled(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-            // Expose native Bengali TTS to JS: window.AndroidTTS.speak(text, id, pitch, rate)
+            // Expose native Bengali TTS & SpeechRecognizer directly to JS
             webView.addJavascriptInterface(new AndroidTtsBridge(), "AndroidTTS");
+            webView.addJavascriptInterface(new AndroidSpeechBridge(), "AndroidSpeech");
 
             webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
                 @Override
@@ -125,12 +156,13 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                                     == PackageManager.PERMISSION_GRANTED) {
                                 request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
                             } else {
+                                // Keep request pending so tapping Allow grants it IMMEDIATELY!
+                                pendingMicRequest = request;
                                 ActivityCompat.requestPermissions(
                                         MainActivity.this,
                                         new String[]{Manifest.permission.RECORD_AUDIO},
                                         REQ_RECORD_AUDIO
                                 );
-                                request.deny();
                             }
                         } else {
                             super.onPermissionRequest(request);
@@ -139,6 +171,45 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 }
             });
         }
+    }
+
+    private void ensureLoudSpeakerMode() {
+        if (audioManager == null) return;
+        try {
+            if (audioManager.getMode() != AudioManager.MODE_NORMAL) {
+                audioManager.setMode(AudioManager.MODE_NORMAL);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (focusRequest == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                            .setAudioAttributes(attrs)
+                            .setAcceptsDelayedFocusGain(false)
+                            .build();
+                }
+                audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(
+                        null,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                );
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else {
+                audioManager.abandonAudioFocus(null);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void initTtsEngine(boolean preferGoogle) {
@@ -183,6 +254,45 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
     }
 
+    private boolean selectBestBengaliVoice(TextToSpeech engine) {
+        // First try explicit locale selection
+        int res = engine.setLanguage(new Locale("bn", "BD"));
+        boolean ok = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+        if (!ok) {
+            res = engine.setLanguage(new Locale("bn", "IN"));
+            ok = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+        }
+        if (!ok) {
+            res = engine.setLanguage(new Locale("bn"));
+            ok = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+        }
+
+        // Prefer the clearest installed offline bn-BD or bn-IN Voice object when available
+        try {
+            Set<Voice> voices = engine.getVoices();
+            if (voices != null) {
+                Voice bestLocal = null;
+                Voice bestAny = null;
+                for (Voice v : voices) {
+                    Locale loc = v.getLocale();
+                    if (loc == null || loc.getLanguage() == null) continue;
+                    if (!loc.getLanguage().equalsIgnoreCase("bn")) continue;
+                    boolean isBD = "BD".equalsIgnoreCase(loc.getCountry());
+                    if (!v.isNetworkConnectionRequired()) {
+                        if (bestLocal == null || isBD) bestLocal = v;
+                    }
+                    if (bestAny == null || isBD) bestAny = v;
+                }
+                Voice chosen = bestLocal != null ? bestLocal : bestAny;
+                if (chosen != null) {
+                    engine.setVoice(chosen);
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return ok;
+    }
+
     @Override
     public void onInit(int status) {
         final TextToSpeech engine = tts;
@@ -202,22 +312,13 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     .build();
             engine.setAudioAttributes(attrs);
 
-            int res = engine.setLanguage(new Locale("bn", "BD"));
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                res = engine.setLanguage(new Locale("bn", "IN"));
+            bengaliAvailable = selectBestBengaliVoice(engine);
+            if (!bengaliAvailable && !triedFallbackEngine) {
+                Log.i(TAG, "Bengali missing in " + activeEnginePkg + ", trying default engine");
+                initTtsEngine(false);
+                return;
             }
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                res = engine.setLanguage(new Locale("bn"));
-            }
-            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                bengaliAvailable = true;
-            } else {
-                bengaliAvailable = false;
-                if (!triedFallbackEngine) {
-                    Log.i(TAG, "Bengali missing in " + activeEnginePkg + ", trying default engine");
-                    initTtsEngine(false);
-                    return;
-                }
+            if (!bengaliAvailable) {
                 engine.setLanguage(Locale.getDefault());
             }
 
@@ -227,17 +328,20 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
                 @Override
                 public void onDone(String utteranceId) {
+                    releaseAudioFocus();
                     notifyJsDone(utteranceId);
                 }
 
                 @Override
                 @SuppressWarnings("deprecation")
                 public void onError(String utteranceId) {
+                    releaseAudioFocus();
                     notifyJsDone(utteranceId);
                 }
 
                 @Override
                 public void onError(String utteranceId, int errorCode) {
+                    releaseAudioFocus();
                     notifyJsDone(utteranceId);
                 }
             });
@@ -256,23 +360,51 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             @NonNull int[] grantResults
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_RECORD_AUDIO && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            Log.i(TAG, "RECORD_AUDIO permission granted");
+        if (requestCode == REQ_RECORD_AUDIO) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            final PermissionRequest req = pendingMicRequest;
+            pendingMicRequest = null;
+            if (req != null) {
+                runOnUiThread(() -> {
+                    try {
+                        if (granted) {
+                            req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        } else {
+                            req.deny();
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+            if (granted) {
+                notifyJs("window.__onAndroidSpeechReady && window.__onAndroidSpeechReady()");
+            } else {
+                notifyJs("window.__onAndroidSpeechError && window.__onAndroidSpeechError(9)");
+            }
         }
+    }
+
+    private void notifyJs(final String script) {
+        runOnUiThread(() -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(script, null);
+            }
+        });
     }
 
     private void notifyJsDone(final String utteranceId) {
         if (utteranceId == null) return;
         final String safeId = utteranceId.replaceAll("[^a-zA-Z0-9_-]", "");
-        runOnUiThread(() -> {
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().evaluateJavascript(
-                        "window.__onAndroidTtsDone && window.__onAndroidTtsDone('" + safeId + "')",
-                        null
-                );
-            }
-        });
+        notifyJs("window.__onAndroidTtsDone && window.__onAndroidTtsDone('" + safeId + "')");
+    }
+
+    private void destroySpeechRecognizer() {
+        if (speechRecognizer != null) {
+            try {
+                speechRecognizer.cancel();
+                speechRecognizer.destroy();
+            } catch (Exception ignored) {}
+            speechRecognizer = null;
+        }
     }
 
     private class AndroidTtsBridge {
@@ -293,13 +425,16 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 return false;
             }
             try {
-                engine.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
-                engine.setSpeechRate(Math.max(0.6f, Math.min(1.8f, rate)));
+                ensureLoudSpeakerMode();
+                engine.setPitch(Math.max(0.6f, Math.min(1.6f, pitch)));
+                engine.setSpeechRate(Math.max(0.7f, Math.min(1.4f, rate)));
                 Bundle params = new Bundle();
                 params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
                 int r = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
                 return r == TextToSpeech.SUCCESS;
             } catch (Exception ignored) {
+                releaseAudioFocus();
                 return false;
             }
         }
@@ -312,11 +447,97 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     engine.stop();
                 } catch (Exception ignored) {}
             }
+            releaseAudioFocus();
+        }
+    }
+
+    private class AndroidSpeechBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            try {
+                return SpeechRecognizer.isRecognitionAvailable(MainActivity.this);
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean startListening(final String lang) {
+            if (!isAvailable()) return false;
+            runOnUiThread(() -> {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(
+                            MainActivity.this,
+                            new String[]{Manifest.permission.RECORD_AUDIO},
+                            REQ_RECORD_AUDIO
+                    );
+                    return;
+                }
+                try {
+                    // Stop any TTS playback so the mic never hears the app itself
+                    if (tts != null) {
+                        try { tts.stop(); } catch (Exception ignored) {}
+                    }
+                    releaseAudioFocus();
+                    destroySpeechRecognizer();
+
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                    speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                        @Override
+                        public void onReadyForSpeech(Bundle params) {
+                            notifyJs("window.__onAndroidSpeechReady && window.__onAndroidSpeechReady()");
+                        }
+
+                        @Override public void onBeginningOfSpeech() {}
+                        @Override public void onRmsChanged(float rmsdB) {}
+                        @Override public void onBufferReceived(byte[] buffer) {}
+                        @Override public void onEndOfSpeech() {}
+
+                        @Override
+                        public void onError(int error) {
+                            notifyJs("window.__onAndroidSpeechError && window.__onAndroidSpeechError(" + error + ")");
+                        }
+
+                        @Override
+                        public void onResults(Bundle results) {
+                            ArrayList<String> matches = results != null
+                                    ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                    : null;
+                            String best = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
+                            String quoted = JSONObject.quote(best == null ? "" : best);
+                            notifyJs("window.__onAndroidSpeechResult && window.__onAndroidSpeechResult(" + quoted + ")");
+                        }
+
+                        @Override public void onPartialResults(Bundle partialResults) {}
+                        @Override public void onEvent(int eventType, Bundle params) {}
+                    });
+
+                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    String language = (lang != null && !lang.trim().isEmpty()) ? lang.trim() : "bn-BD";
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
+                    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+                    speechRecognizer.startListening(intent);
+                } catch (Exception e) {
+                    Log.w(TAG, "SpeechRecognizer start error: " + e.getMessage());
+                    notifyJs("window.__onAndroidSpeechError && window.__onAndroidSpeechError(5)");
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void stopListening() {
+            runOnUiThread(() -> destroySpeechRecognizer());
         }
     }
 
     @Override
     public void onDestroy() {
+        runOnUiThread(() -> destroySpeechRecognizer());
         final TextToSpeech engine = tts;
         tts = null;
         ttsReady = false;
@@ -326,6 +547,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 engine.shutdown();
             } catch (Exception ignored) {}
         }
+        releaseAudioFocus();
         super.onDestroy();
     }
 }
@@ -367,4 +589,4 @@ if (fs.existsSync(iconSrcRoot)) {
   console.log('Installed Noha & Juha Android launcher icons successfully');
 }
 
-console.log('Patched AndroidManifest.xml and MainActivity.java (with native Android TTS + HW WebGL) successfully');
+console.log('Patched AndroidManifest.xml and MainActivity.java (with native Bengali TTS + SpeechRecognizer + Speaker AudioFocus + HW WebGL) successfully');
