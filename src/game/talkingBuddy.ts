@@ -13,11 +13,15 @@
 
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from './apiBase';
 import {
+  hasAndroidAudio,
   hasAndroidSpeech,
   hasAndroidTts,
+  isAndroidBengaliTtsAvailable,
   isAndroidTtsReady,
+  playViaAndroidAudio,
   speakViaAndroidTts,
   startAndroidSpeech,
+  stopAndroidAudio,
   stopAndroidSpeech,
   stopAndroidTts,
 } from './nativeTts';
@@ -804,7 +808,7 @@ export class TalkingBuddyController {
   }
 
   private speakFallbackReply(text: string): void {
-    // Prefer native Android TextToSpeech inside Capacitor APK WebView (loud main speaker!)
+    // 1. Prefer native Android TextToSpeech ONLY if Bengali voice is actually installed on the phone
     if (hasAndroidTts()) {
       const attemptSpeak = (remainingMs: number) => {
         if (this.state.status !== 'speaking') return;
@@ -812,17 +816,33 @@ export class TalkingBuddyController {
           window.setTimeout(() => attemptSpeak(remainingMs - 120), 120);
           return;
         }
-        const started = speakViaAndroidTts(text, {
-          pitch: this.state.funnyMode ? 1.22 : 1.04,
-          rate: this.state.funnyMode ? 1.0 : 0.95,
-          onDone: () => this.scheduleAutoResumeListen(),
-        });
-        if (!started) {
-          this.scheduleAutoResumeListen();
+        if (isAndroidBengaliTtsAvailable()) {
+          const started = speakViaAndroidTts(text, {
+            pitch: this.state.funnyMode ? 1.22 : 1.04,
+            rate: this.state.funnyMode ? 1.0 : 0.95,
+            onDone: () => this.scheduleAutoResumeListen(),
+          });
+          if (started) return;
         }
+        // Phone lacks Bengali OS TTS voice pack? Play real bundled joyful Bengali MP3 via MediaPlayer!
+        if (hasAndroidAudio()) {
+          const buddyClips = ['start_0.mp3', 'powerup_0.mp3', 'powerup_1.mp3', 'idle_1.mp3', 'place_4.mp3'];
+          const clip = buddyClips[text.length % buddyClips.length];
+          const ok = playViaAndroidAudio(clip, () => this.scheduleAutoResumeListen());
+          if (ok) return;
+        }
+        this.scheduleAutoResumeListen();
       };
       attemptSpeak(1400);
       return;
+    }
+
+    // 2. Native AndroidAudio fallback even when TTS engine is absent
+    if (hasAndroidAudio()) {
+      const buddyClips = ['start_0.mp3', 'powerup_0.mp3', 'powerup_1.mp3', 'idle_1.mp3', 'place_4.mp3'];
+      const clip = buddyClips[text.length % buddyClips.length];
+      const ok = playViaAndroidAudio(clip, () => this.scheduleAutoResumeListen());
+      if (ok) return;
     }
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -905,6 +925,7 @@ export class TalkingBuddyController {
       }
       this.activeAudio = null;
     }
+    stopAndroidAudio();
     stopAndroidTts();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {

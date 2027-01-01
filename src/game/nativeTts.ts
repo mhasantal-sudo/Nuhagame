@@ -1,13 +1,18 @@
 /**
- * Native Android TextToSpeech & SpeechRecognizer bridge helper for Capacitor APKs.
+ * Native Android MediaPlayer, TextToSpeech & SpeechRecognizer bridge helpers for Capacitor APKs.
  *
- * Android WebView does NOT provide `window.speechSynthesis` or reliable Web Speech API.
- * When running inside the APK patched with `scripts/patch-android-audio.mjs`:
- * - `window.AndroidTTS` speaks Bengali loudly & clearly through the phone's loudspeaker
- *   (`STREAM_MUSIC` + AudioFocus + Google Speech Services `bn-BD` / `bn-IN` voice selection).
- * - `window.AndroidSpeech` recognizes ANY Bengali sentence spoken by the child via Android's
- *   built-in `SpeechRecognizer` with zero login or backend server required!
+ * Android WebView does NOT provide `window.speechSynthesis`, and many phones lack offline
+ * Bengali (`bn-BD`) TextToSpeech packs. Inside the patched APK:
+ * - `window.AndroidAudio` plays bundled real Bengali kid-voice MP3 files straight from
+ *   APK assets (`public/voice/*.mp3`) using native `MediaPlayer` on `STREAM_MUSIC`!
+ * - `window.AndroidTTS` speaks dynamic Bengali replies loudly via Google Speech Services.
+ * - `window.AndroidSpeech` recognizes ANY Bengali sentence spoken via `SpeechRecognizer`.
  */
+
+interface AndroidAudioBridge {
+  playAsset: (fileName: string, playbackId: string) => boolean;
+  stop: () => void;
+}
 
 interface AndroidTtsBridge {
   speak: (text: string, utteranceId: string, pitch: number, rate: number) => boolean;
@@ -24,8 +29,10 @@ interface AndroidSpeechBridge {
 
 declare global {
   interface Window {
+    AndroidAudio?: AndroidAudioBridge;
     AndroidTTS?: AndroidTtsBridge;
     AndroidSpeech?: AndroidSpeechBridge;
+    __onAndroidAudioDone?: (playbackId: string) => void;
     __onAndroidTtsDone?: (utteranceId: string) => void;
     __onAndroidSpeechReady?: () => void;
     __onAndroidSpeechResult?: (text: string) => void;
@@ -33,9 +40,79 @@ declare global {
   }
 }
 
+const pendingAudioCallbacks = new Map<string, () => void>();
+let audioListenerInstalled = false;
+let nextAudioId = 1;
+
 const pendingCallbacks = new Map<string, () => void>();
 let ttsListenerInstalled = false;
 let nextUtteranceId = 1;
+
+function ensureAudioCallback(): void {
+  if (audioListenerInstalled || typeof window === 'undefined') return;
+  audioListenerInstalled = true;
+  window.__onAndroidAudioDone = (playbackId: string) => {
+    const cb = pendingAudioCallbacks.get(playbackId);
+    if (cb) {
+      pendingAudioCallbacks.delete(playbackId);
+      cb();
+    }
+  };
+}
+
+export function hasAndroidAudio(): boolean {
+  return typeof window !== 'undefined' && typeof window.AndroidAudio?.playAsset === 'function';
+}
+
+export function playViaAndroidAudio(fileName: string, onDone: () => void): boolean {
+  if (!hasAndroidAudio() || !/^[a-zA-Z0-9_.-]+$/.test(fileName)) return false;
+  ensureAudioCallback();
+
+  const id = `aud_${nextAudioId++}`;
+  let finished = false;
+  const doneOnce = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(guardTimer);
+    pendingAudioCallbacks.delete(id);
+    onDone();
+  };
+
+  const guardTimer = window.setTimeout(doneOnce, 9500);
+  pendingAudioCallbacks.set(id, doneOnce);
+
+  try {
+    const ok = window.AndroidAudio!.playAsset(fileName, id);
+    if (!ok) {
+      window.clearTimeout(guardTimer);
+      pendingAudioCallbacks.delete(id);
+      return false;
+    }
+    return true;
+  } catch {
+    window.clearTimeout(guardTimer);
+    pendingAudioCallbacks.delete(id);
+    return false;
+  }
+}
+
+export function stopAndroidAudio(): void {
+  pendingAudioCallbacks.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // Ignore
+    }
+  });
+  pendingAudioCallbacks.clear();
+  if (hasAndroidAudio()) {
+    try {
+      window.AndroidAudio!.stop();
+    } catch {
+      // Ignore
+    }
+  }
+}
 
 function ensureTtsCallback(): void {
   if (ttsListenerInstalled || typeof window === 'undefined') return;
@@ -63,6 +140,16 @@ export function isAndroidTtsReady(): boolean {
   }
 }
 
+export function isAndroidBengaliTtsAvailable(): boolean {
+  if (!hasAndroidTts() || !isAndroidTtsReady()) return false;
+  if (typeof window.AndroidTTS?.isBengaliAvailable !== 'function') return true;
+  try {
+    return window.AndroidTTS.isBengaliAvailable();
+  } catch {
+    return false;
+  }
+}
+
 export function speakViaAndroidTts(
   text: string,
   opts: { pitch?: number; rate?: number; onDone: () => void }
@@ -71,7 +158,6 @@ export function speakViaAndroidTts(
   ensureTtsCallback();
 
   const id = `utt_${nextUtteranceId++}`;
-  // Natural, warm, crystal-clear Bengali tuning (avoid squeaky distortion on bn-BD/bn-IN voices)
   const pitch = Math.max(0.6, Math.min(1.6, opts.pitch ?? 1.04));
   const rate = Math.max(0.7, Math.min(1.4, opts.rate ?? 0.95));
 
@@ -84,7 +170,6 @@ export function speakViaAndroidTts(
     opts.onDone();
   };
 
-  // Safety guard so a muted/interrupted OS TTS engine never stalls the queue
   const maxMs = Math.max(4000, Math.min(12000, text.length * 170));
   const guardTimer = window.setTimeout(doneOnce, maxMs);
   pendingCallbacks.set(id, doneOnce);

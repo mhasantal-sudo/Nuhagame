@@ -14,7 +14,16 @@
  */
 
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from './apiBase';
-import { hasAndroidTts, speakViaAndroidTts, stopAndroidTts } from './nativeTts';
+import { getBundledVoiceFile, getBundledVoiceFileForEvent } from './bundledVoice';
+import {
+  hasAndroidAudio,
+  hasAndroidTts,
+  isAndroidBengaliTtsAvailable,
+  playViaAndroidAudio,
+  speakViaAndroidTts,
+  stopAndroidAudio,
+  stopAndroidTts,
+} from './nativeTts';
 
 export type CommentaryEvent =
   | 'start'
@@ -289,6 +298,7 @@ export class KidCommentary {
       }
       this.activeAudio = null;
     }
+    stopAndroidAudio();
     stopAndroidTts();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -343,10 +353,18 @@ export class KidCommentary {
       return null;
     }
 
-    const line =
-      event === 'place'
-        ? getPlaceLine(opts?.placeName ?? 'বেতাগী', Boolean(opts?.isNanaBari))
-        : pickRandom(COMMENTARY_LINES[event]);
+    let line: string;
+    if (event === 'place') {
+      line = getPlaceLine(opts?.placeName ?? 'বেতাগী', Boolean(opts?.isNanaBari));
+    } else {
+      const candidates = COMMENTARY_LINES[event];
+      const bundledOnly =
+        isCapacitorNative() && !getApiBaseUrl() && !isAndroidBengaliTtsAvailable();
+      const matchingBundled = bundledOnly
+        ? candidates.filter((c) => getBundledVoiceFile(c) !== null)
+        : [];
+      line = pickRandom(matchingBundled.length > 0 ? matchingBundled : candidates);
+    }
 
     this.lastSpeakAt = now;
     this.lastEventAt.set(event, now);
@@ -444,7 +462,7 @@ export class KidCommentary {
       if (entry) {
         await this.playAudioEntry(entry, item.text, token);
       } else {
-        await this.speakWithDeviceFallback(item.text, token);
+        await this.speakWithDeviceFallback(item.text, token, item.event);
       }
     } finally {
       if (token === this.requestToken) {
@@ -652,19 +670,9 @@ export class KidCommentary {
     });
   }
 
-  private async speakWithDeviceFallback(text: string, token: number): Promise<void> {
-    // 1. Inside Android APK WebView, use native Android TextToSpeech bridge (works offline, never missing!)
-    if (hasAndroidTts()) {
-      // On cold start, Android TTS onInit may finish ~0.5-1.2s after WebView loads
-      if (typeof window !== 'undefined' && typeof window.AndroidTTS?.isReady === 'function') {
-        const deadline = Date.now() + 1200;
-        while (!window.AndroidTTS.isReady() && Date.now() < deadline) {
-          if (token !== this.requestToken || this.muted) return;
-          await new Promise<void>((r) => window.setTimeout(r, 120));
-        }
-        if (token !== this.requestToken || this.muted) return;
-      }
-      return new Promise<void>((resolve) => {
+  private async playBundledMp3(fileName: string, token: number): Promise<boolean> {
+    if (hasAndroidAudio()) {
+      return new Promise<boolean>((resolve) => {
         let settled = false;
         const done = () => {
           if (settled) return;
@@ -675,20 +683,83 @@ export class KidCommentary {
           if (token === this.requestToken) {
             this.setSpeaking(false);
           }
-          resolve();
+          resolve(true);
         };
         this.activePlaybackDone = done;
         this.voiceError = null;
         this.setSpeaking(true);
-        const started = speakViaAndroidTts(text, {
-          pitch: 1.04,
-          rate: 0.95,
-          onDone: done,
-        });
+        const started = playViaAndroidAudio(fileName, done);
         if (!started) {
-          done();
+          if (this.activePlaybackDone === done) {
+            this.activePlaybackDone = null;
+          }
+          resolve(false);
         }
       });
+    }
+    return this.playDataUrl(`./voice/${fileName}`, token);
+  }
+
+  private async speakWithDeviceFallback(
+    text: string,
+    token: number,
+    event?: CommentaryEvent
+  ): Promise<void> {
+    // 1. Real bundled studio-quality Bengali kid-voice MP3 (100% loud, offline, works on EVERY phone!)
+    const exactBundled = getBundledVoiceFile(text);
+    if (exactBundled) {
+      const played = await this.playBundledMp3(exactBundled, token);
+      if (played || token !== this.requestToken || this.muted) return;
+    }
+
+    // 2. Inside Android APK WebView, use native Android TextToSpeech if Bengali voice is installed
+    if (hasAndroidTts()) {
+      // On cold start, Android TTS onInit may finish ~0.5-1.2s after WebView loads
+      if (typeof window !== 'undefined' && typeof window.AndroidTTS?.isReady === 'function') {
+        const deadline = Date.now() + 1200;
+        while (!window.AndroidTTS.isReady() && Date.now() < deadline) {
+          if (token !== this.requestToken || this.muted) return;
+          await new Promise<void>((r) => window.setTimeout(r, 120));
+        }
+        if (token !== this.requestToken || this.muted) return;
+      }
+
+      if (isAndroidBengaliTtsAvailable()) {
+        const ok = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const done = (val: boolean) => {
+            if (settled) return;
+            settled = true;
+            if (this.activePlaybackDone === finish) {
+              this.activePlaybackDone = null;
+            }
+            if (token === this.requestToken) {
+              this.setSpeaking(false);
+            }
+            resolve(val);
+          };
+          const finish = () => done(true);
+          this.activePlaybackDone = finish;
+          this.voiceError = null;
+          this.setSpeaking(true);
+          const started = speakViaAndroidTts(text, {
+            pitch: 1.04,
+            rate: 0.95,
+            onDone: finish,
+          });
+          if (!started) {
+            done(false);
+          }
+        });
+        if (ok || token !== this.requestToken || this.muted) return;
+      }
+
+      // Phone lacks Bengali OS voice pack? Play nearest real bundled Bengali kid-voice MP3!
+      const fallbackFile = event ? getBundledVoiceFileForEvent(event) : 'start_0.mp3';
+      if (fallbackFile) {
+        await this.playBundledMp3(fallbackFile, token);
+      }
+      return;
     }
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {

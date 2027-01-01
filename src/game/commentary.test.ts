@@ -260,3 +260,42 @@ test('native window.AndroidTTS bridge speaks Bengali commentary inside APK even 
     env.restore();
   }
 });
+
+test('bundled Bengali MP3 plays via native window.AndroidAudio even with zero TTS and zero internet', async () => {
+  const env = setupMockEnv({
+    fetchImpl: async () => {
+      throw new Error('offline');
+    },
+  });
+  const playedAssets: string[] = [];
+  const win = (globalThis as Record<string, unknown>).window as Record<string, unknown>;
+  delete win.speechSynthesis;
+  win.AndroidAudio = {
+    playAsset: (fileName: string, id: string) => {
+      playedAssets.push(fileName);
+      setTimeout(() => {
+        const cb = win.__onAndroidAudioDone as ((playId: string) => void) | undefined;
+        cb?.(id);
+      }, 5);
+      return true;
+    },
+    stop: () => {},
+  };
+
+  const c = new KidCommentary(undefined, {
+    playWavBase64: async () => false,
+    stopWav: () => {},
+  });
+
+  try {
+    const line = c.say('start', { force: true });
+    assert.ok(line);
+    await wait(40);
+    assert.equal(playedAssets.length, 1);
+    assert.match(playedAssets[0], /^start_[01]\.mp3$/);
+  } finally {
+    c.dispose();
+    env.restore();
+  }
+});
+

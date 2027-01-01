@@ -64,6 +64,8 @@ fs.writeFileSync(manifestPath, manifest, 'utf8');
 // 2. Patch MainActivity.java:
 //    - Hardware WebGL acceleration for smooth 60 FPS gameplay on phones
 //    - Loud main-speaker audio playback (STREAM_MUSIC + AudioFocus + MODE_NORMAL)
+//    - Native Android MediaPlayer bridge (window.AndroidAudio.playAsset) for bundled Bengali MP3s
+//      (plays 100% loudly & offline even WITHOUT Google TTS voice pack or WebView autoplay!)
 //    - Pending WebView PermissionRequest grant so FIRST mic Allow tap works immediately
 //    - Native Android TextToSpeech JS bridge (window.AndroidTTS) selecting clearest bn-BD/bn-IN Voice
 //    - Native Android SpeechRecognizer JS bridge (window.AndroidSpeech) for login-free ANY-word Bengali talk!
@@ -76,9 +78,11 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -97,6 +101,9 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
@@ -109,6 +116,8 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
+    private MediaPlayer mediaPlayer;
+    private String activeAudioId;
     private volatile TextToSpeech tts;
     private volatile boolean ttsReady = false;
     private volatile boolean bengaliAvailable = false;
@@ -136,7 +145,8 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             settings.setDomStorageEnabled(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-            // Expose native Bengali TTS & SpeechRecognizer directly to JS
+            // Expose native bundled MP3 player, Bengali TTS & SpeechRecognizer directly to JS
+            webView.addJavascriptInterface(new AndroidAudioBridge(), "AndroidAudio");
             webView.addJavascriptInterface(new AndroidTtsBridge(), "AndroidTTS");
             webView.addJavascriptInterface(new AndroidSpeechBridge(), "AndroidSpeech");
 
@@ -212,6 +222,48 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         } catch (Exception ignored) {}
     }
 
+    private void stopMediaPlayerLocked() {
+        activeAudioId = null;
+        if (mediaPlayer != null) {
+            try {
+                mediaPlayer.setOnCompletionListener(null);
+                mediaPlayer.setOnErrorListener(null);
+                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
+            } catch (Exception ignored) {}
+            try {
+                mediaPlayer.reset();
+                mediaPlayer.release();
+            } catch (Exception ignored) {}
+            mediaPlayer = null;
+        }
+    }
+
+    private File copyAssetToCache(String assetPath, String safeFile) {
+        File outFile = new File(getCacheDir(), "voice_" + safeFile);
+        if (outFile.exists() && outFile.length() > 100) {
+            return outFile;
+        }
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            in = getAssets().open(assetPath);
+            out = new FileOutputStream(outFile);
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return outFile;
+        } catch (Exception e) {
+            Log.w(TAG, "copyAssetToCache failed: " + e.getMessage());
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+        }
+    }
+
     private void initTtsEngine(boolean preferGoogle) {
         try {
             if (tts != null) {
@@ -255,7 +307,6 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     }
 
     private boolean selectBestBengaliVoice(TextToSpeech engine) {
-        // First try explicit locale selection
         int res = engine.setLanguage(new Locale("bn", "BD"));
         boolean ok = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
         if (!ok) {
@@ -267,7 +318,6 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             ok = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
         }
 
-        // Prefer the clearest installed offline bn-BD or bn-IN Voice object when available
         try {
             Set<Voice> voices = engine.getVoices();
             if (voices != null) {
@@ -397,6 +447,12 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         notifyJs("window.__onAndroidTtsDone && window.__onAndroidTtsDone('" + safeId + "')");
     }
 
+    private void notifyJsAudioDone(final String playbackId) {
+        if (playbackId == null) return;
+        final String safeId = playbackId.replaceAll("[^a-zA-Z0-9_-]", "");
+        notifyJs("window.__onAndroidAudioDone && window.__onAndroidAudioDone('" + safeId + "')");
+    }
+
     private void destroySpeechRecognizer() {
         if (speechRecognizer != null) {
             try {
@@ -404,6 +460,93 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 speechRecognizer.destroy();
             } catch (Exception ignored) {}
             speechRecognizer = null;
+        }
+    }
+
+    private class AndroidAudioBridge {
+        @JavascriptInterface
+        public boolean playAsset(final String fileName, final String playbackId) {
+            if (fileName == null || !fileName.matches("^[a-zA-Z0-9_.-]+$")) {
+                return false;
+            }
+            final String safeId = playbackId == null ? "a0" : playbackId.replaceAll("[^a-zA-Z0-9_-]", "");
+            final String assetPath = "public/voice/" + fileName;
+            runOnUiThread(() -> {
+                try {
+                    if (tts != null) {
+                        try { tts.stop(); } catch (Exception ignored) {}
+                    }
+                    stopMediaPlayerLocked();
+                    ensureLoudSpeakerMode();
+
+                    MediaPlayer mp = new MediaPlayer();
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                    mp.setAudioAttributes(attrs);
+
+                    boolean loaded = false;
+                    try {
+                        AssetFileDescriptor afd = getAssets().openFd(assetPath);
+                        mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                        afd.close();
+                        loaded = true;
+                    } catch (Exception fdErr) {
+                        Log.i(TAG, "openFd fallback to cache for " + fileName + ": " + fdErr.getMessage());
+                        File cached = copyAssetToCache(assetPath, fileName);
+                        if (cached != null) {
+                            mp.setDataSource(cached.getAbsolutePath());
+                            loaded = true;
+                        }
+                    }
+
+                    if (!loaded) {
+                        mp.release();
+                        releaseAudioFocus();
+                        notifyJsAudioDone(safeId);
+                        return;
+                    }
+
+                    mp.setVolume(1.0f, 1.0f);
+                    mediaPlayer = mp;
+                    activeAudioId = safeId;
+
+                    mp.setOnCompletionListener(m -> {
+                        if (mediaPlayer == m) {
+                            stopMediaPlayerLocked();
+                        }
+                        releaseAudioFocus();
+                        notifyJsAudioDone(safeId);
+                    });
+                    mp.setOnErrorListener((m, what, extra) -> {
+                        Log.w(TAG, "MediaPlayer error " + what + "/" + extra + " for " + fileName);
+                        if (mediaPlayer == m) {
+                            stopMediaPlayerLocked();
+                        }
+                        releaseAudioFocus();
+                        notifyJsAudioDone(safeId);
+                        return true;
+                    });
+
+                    mp.prepare();
+                    mp.start();
+                } catch (Exception e) {
+                    Log.w(TAG, "playAsset failed for " + fileName + ": " + e.getMessage());
+                    stopMediaPlayerLocked();
+                    releaseAudioFocus();
+                    notifyJsAudioDone(safeId);
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            runOnUiThread(() -> {
+                stopMediaPlayerLocked();
+                releaseAudioFocus();
+            });
         }
     }
 
@@ -425,6 +568,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 return false;
             }
             try {
+                runOnUiThread(() -> stopMediaPlayerLocked());
                 ensureLoudSpeakerMode();
                 engine.setPitch(Math.max(0.6f, Math.min(1.6f, pitch)));
                 engine.setSpeechRate(Math.max(0.7f, Math.min(1.4f, rate)));
@@ -475,7 +619,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     return;
                 }
                 try {
-                    // Stop any TTS playback so the mic never hears the app itself
+                    stopMediaPlayerLocked();
                     if (tts != null) {
                         try { tts.stop(); } catch (Exception ignored) {}
                     }
@@ -537,7 +681,10 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
     @Override
     public void onDestroy() {
-        runOnUiThread(() -> destroySpeechRecognizer());
+        runOnUiThread(() -> {
+            stopMediaPlayerLocked();
+            destroySpeechRecognizer();
+        });
         final TextToSpeech engine = tts;
         tts = null;
         ttsReady = false;
@@ -589,4 +736,24 @@ if (fs.existsSync(iconSrcRoot)) {
   console.log('Installed Noha & Juha Android launcher icons successfully');
 }
 
-console.log('Patched AndroidManifest.xml and MainActivity.java (with native Bengali TTS + SpeechRecognizer + Speaker AudioFocus + HW WebGL) successfully');
+// 4. Verify bundled voice MP3 assets were synced by Capacitor into android/app/src/main/assets/public/voice/
+const androidVoiceDir = path.resolve('android/app/src/main/assets/public/voice');
+if (fs.existsSync(androidVoiceDir)) {
+  const count = fs.readdirSync(androidVoiceDir).filter((f) => f.endsWith('.mp3')).length;
+  console.log(`Verified ${count} bundled Bengali voice MP3 files inside Android assets/public/voice/`);
+} else {
+  const srcVoiceDir = path.join(repoRoot, 'public/voice');
+  if (fs.existsSync(srcVoiceDir)) {
+    fs.mkdirSync(androidVoiceDir, { recursive: true });
+    let count = 0;
+    for (const file of fs.readdirSync(srcVoiceDir)) {
+      if (file.endsWith('.mp3')) {
+        fs.copyFileSync(path.join(srcVoiceDir, file), path.join(androidVoiceDir, file));
+        count++;
+      }
+    }
+    console.log(`Copied ${count} bundled Bengali voice MP3 files into Android assets/public/voice/`);
+  }
+}
+
+console.log('Patched AndroidManifest.xml and MainActivity.java (with native AndroidAudio MediaPlayer + TTS + SpeechRecognizer) successfully');
