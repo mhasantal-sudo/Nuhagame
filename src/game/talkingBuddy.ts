@@ -581,6 +581,23 @@ export class TalkingBuddyController {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (isCapacitorNative() || hasAndroidTts()) {
+        const offlineReplies = [
+          'হাহাহা! দারুণ বলেছো নোহা! চলো জুহাকে নিয়ে নানাবাড়ি দৌড়াই!',
+          'ওয়াও বাবু! আম্মু কিন্তু পেছনে আসছে, জোরে লাফ দাও!',
+          'মজা! বেতাগী, ঝোপখালী, মোল্লাবাড়ি— ছুটছে দুই বোন!',
+        ];
+        const reply = offlineReplies[Math.floor(Math.random() * offlineReplies.length)];
+        this.emit({
+          status: 'speaking',
+          heard: payload.text || 'হ্যালো বন্ধু!',
+          reply,
+          mood: 'happy',
+          error: null,
+        });
+        this.speakFallbackReply(reply);
+        return;
+      }
       this.scheduleAutoResumeOrError('সার্ভারে সংযোগ হয়নি। একটু পরে আবার বলো!');
     } finally {
       if (this.abortCtrl === ctrl) {
@@ -592,12 +609,27 @@ export class TalkingBuddyController {
   private speakFallbackReply(text: string): void {
     // Prefer native Android TextToSpeech inside Capacitor APK WebView
     if (hasAndroidTts()) {
-      const started = speakViaAndroidTts(text, {
-        pitch: this.state.funnyMode ? 1.42 : 1.18,
-        rate: this.state.funnyMode ? 1.1 : 1.02,
-        onDone: () => this.scheduleAutoResumeListen(),
-      });
-      if (started) return;
+      const attemptSpeak = (remainingMs: number) => {
+        if (this.state.status !== 'speaking') return;
+        const ready =
+          typeof window === 'undefined' ||
+          typeof window.AndroidTTS?.isReady !== 'function' ||
+          window.AndroidTTS.isReady();
+        if (!ready && remainingMs > 0) {
+          window.setTimeout(() => attemptSpeak(remainingMs - 120), 120);
+          return;
+        }
+        const started = speakViaAndroidTts(text, {
+          pitch: this.state.funnyMode ? 1.42 : 1.18,
+          rate: this.state.funnyMode ? 1.1 : 1.02,
+          onDone: () => this.scheduleAutoResumeListen(),
+        });
+        if (!started) {
+          this.scheduleAutoResumeListen();
+        }
+      };
+      attemptSpeak(1200);
+      return;
     }
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {

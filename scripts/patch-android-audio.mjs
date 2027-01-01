@@ -23,6 +23,7 @@ for (const perm of permissions) {
 }
 
 const ttsQueryBlock = `    <queries>
+        <package android:name="com.google.android.tts" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -30,6 +31,11 @@ const ttsQueryBlock = `    <queries>
 
 if (!manifest.includes('android.intent.action.TTS_SERVICE')) {
   manifest = manifest.replace('</manifest>', `${ttsQueryBlock}\n</manifest>`);
+} else if (!manifest.includes('com.google.android.tts')) {
+  manifest = manifest.replace(
+    '<queries>',
+    '<queries>\n        <package android:name="com.google.android.tts" />'
+  );
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
@@ -51,10 +57,12 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
@@ -62,17 +70,22 @@ import com.getcapacitor.BridgeWebChromeClient;
 import java.util.Locale;
 
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
+    private static final String TAG = "BaburTTS";
+    private static final String GOOGLE_TTS_PKG = "com.google.android.tts";
     private static final int REQ_RECORD_AUDIO = 4001;
-    private TextToSpeech tts;
+    private volatile TextToSpeech tts;
     private volatile boolean ttsReady = false;
+    private volatile boolean bengaliAvailable = false;
+    private boolean triedFallbackEngine = false;
+    private String activeEnginePkg = GOOGLE_TTS_PKG;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
-        // Initialize native Android TextToSpeech (works offline & never fails in WebView)
-        tts = new TextToSpeech(this, this);
+        // Initialize native Android TextToSpeech (prefer Google Speech Services for crisp bn-BD / bn-IN)
+        initTtsEngine(true);
 
         // Request Android runtime microphone permission for Talking Buddy
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -91,6 +104,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
             // Expose native Bengali TTS to JS: window.AndroidTTS.speak(text, id, pitch, rate)
             webView.addJavascriptInterface(new AndroidTtsBridge(), "AndroidTTS");
@@ -127,10 +141,58 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
     }
 
+    private void initTtsEngine(boolean preferGoogle) {
+        try {
+            if (tts != null) {
+                try {
+                    tts.stop();
+                    tts.shutdown();
+                } catch (Exception ignored) {}
+                tts = null;
+            }
+            ttsReady = false;
+            bengaliAvailable = false;
+            if (preferGoogle && isPackageInstalled(GOOGLE_TTS_PKG)) {
+                activeEnginePkg = GOOGLE_TTS_PKG;
+                tts = new TextToSpeech(getApplicationContext(), this, GOOGLE_TTS_PKG);
+            } else {
+                triedFallbackEngine = true;
+                activeEnginePkg = "default";
+                tts = new TextToSpeech(getApplicationContext(), this);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "TTS init error: " + e.getMessage());
+            if (!triedFallbackEngine) {
+                triedFallbackEngine = true;
+                try {
+                    activeEnginePkg = "default";
+                    tts = new TextToSpeech(getApplicationContext(), this);
+                } catch (Exception ignored) {
+                    ttsReady = false;
+                }
+            }
+        }
+    }
+
+    private boolean isPackageInstalled(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @Override
     public void onInit(int status) {
-        if (status != TextToSpeech.SUCCESS || tts == null) {
-            ttsReady = false;
+        final TextToSpeech engine = tts;
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            Log.w(TAG, "TTS onInit failed (" + activeEnginePkg + "), status=" + status);
+            if (!triedFallbackEngine) {
+                initTtsEngine(false);
+            } else {
+                ttsReady = false;
+            }
             return;
         }
         try {
@@ -138,17 +200,28 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build();
-            tts.setAudioAttributes(attrs);
+            engine.setAudioAttributes(attrs);
 
-            int res = tts.setLanguage(new Locale("bn", "BD"));
+            int res = engine.setLanguage(new Locale("bn", "BD"));
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                res = tts.setLanguage(new Locale("bn", "IN"));
+                res = engine.setLanguage(new Locale("bn", "IN"));
             }
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.getDefault());
+                res = engine.setLanguage(new Locale("bn"));
+            }
+            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                bengaliAvailable = true;
+            } else {
+                bengaliAvailable = false;
+                if (!triedFallbackEngine) {
+                    Log.i(TAG, "Bengali missing in " + activeEnginePkg + ", trying default engine");
+                    initTtsEngine(false);
+                    return;
+                }
+                engine.setLanguage(Locale.getDefault());
             }
 
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String utteranceId) {}
 
@@ -169,8 +242,23 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 }
             });
             ttsReady = true;
-        } catch (Exception ignored) {
+            Log.i(TAG, "TTS ready (" + activeEnginePkg + "), bn=" + bengaliAvailable);
+        } catch (Exception e) {
+            Log.w(TAG, "TTS config error: " + e.getMessage());
             ttsReady = false;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            @NonNull String[] permissions,
+            @NonNull int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            Log.i(TAG, "RECORD_AUDIO permission granted");
         }
     }
 
@@ -194,16 +282,22 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
         }
 
         @JavascriptInterface
+        public boolean isBengaliAvailable() {
+            return ttsReady && bengaliAvailable;
+        }
+
+        @JavascriptInterface
         public boolean speak(final String text, final String utteranceId, final float pitch, final float rate) {
-            if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) {
+            final TextToSpeech engine = tts;
+            if (!ttsReady || engine == null || text == null || text.trim().isEmpty()) {
                 return false;
             }
             try {
-                tts.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
-                tts.setSpeechRate(Math.max(0.6f, Math.min(1.8f, rate)));
+                engine.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
+                engine.setSpeechRate(Math.max(0.6f, Math.min(1.8f, rate)));
                 Bundle params = new Bundle();
                 params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
-                int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+                int r = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
                 return r == TextToSpeech.SUCCESS;
             } catch (Exception ignored) {
                 return false;
@@ -212,9 +306,10 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
         @JavascriptInterface
         public void stop() {
-            if (tts != null) {
+            final TextToSpeech engine = tts;
+            if (engine != null) {
                 try {
-                    tts.stop();
+                    engine.stop();
                 } catch (Exception ignored) {}
             }
         }
@@ -222,12 +317,14 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
     @Override
     public void onDestroy() {
-        if (tts != null) {
+        final TextToSpeech engine = tts;
+        tts = null;
+        ttsReady = false;
+        if (engine != null) {
             try {
-                tts.stop();
-                tts.shutdown();
+                engine.stop();
+                engine.shutdown();
             } catch (Exception ignored) {}
-            tts = null;
         }
         super.onDestroy();
     }

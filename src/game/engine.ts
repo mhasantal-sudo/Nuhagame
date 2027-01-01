@@ -213,12 +213,13 @@ export class WinterRunnerEngine {
   private lastTapTime = 0;
   private slideCameraDip = 0;
 
-  // Shared geometries/materials for Barishal–Betagi road chunks
+  // Shared geometries/materials for Barishal–Betagi road chunks (never disposed during recycling)
   private grassBankMat: THREE.MeshStandardMaterial;
   private dirtRoadMat: THREE.MeshStandardMaterial;
   private trackBedMat: THREE.MeshStandardMaterial;
   private waterMat: THREE.MeshStandardMaterial;
   private curbMat: THREE.MeshStandardMaterial;
+  private sharedChunkMaterials = new Set<THREE.Material>();
 
   constructor(container: HTMLElement, onHudUpdate: (hud: HudSnapshot) => void) {
     this.container = container;
@@ -262,7 +263,7 @@ export class WinterRunnerEngine {
     // Bright sunny tropical Bangladesh daylight sky & warm lush horizon mist
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x68bcf7);
-    this.scene.fog = new THREE.Fog(0xcfe9e0, 42, 148);
+    this.scene.fog = new THREE.Fog(0xcfe9e0, this.isMobile ? 32 : 42, this.isMobile ? 104 : 148);
 
     // Skip heavy RoomEnvironment PBR pass on phones for silky-smooth frame rates
     if (!this.isMobile) {
@@ -345,6 +346,11 @@ export class WinterRunnerEngine {
       emissive: 0x0d5466,
       emissiveIntensity: 0.16,
     });
+    this.sharedChunkMaterials.add(this.grassBankMat);
+    this.sharedChunkMaterials.add(this.dirtRoadMat);
+    this.sharedChunkMaterials.add(this.curbMat);
+    this.sharedChunkMaterials.add(this.trackBedMat);
+    this.sharedChunkMaterials.add(this.waterMat);
 
     // Distant lush green Bengal tree line silhouette
     this.buildSkyline();
@@ -796,11 +802,49 @@ export class WinterRunnerEngine {
     }
   }
 
+  private disposeObject3D(root: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+        geometries.add(mesh.geometry);
+      }
+      const mat = mesh.material;
+      if (Array.isArray(mat)) {
+        for (const m of mat) {
+          if (m && !this.sharedChunkMaterials.has(m)) {
+            materials.add(m);
+          }
+        }
+      } else if (mat && !this.sharedChunkMaterials.has(mat)) {
+        materials.add(mat);
+      }
+    });
+
+    // Dispose per-instance geometries & materials only — shared Textures live on this.textures
+    for (const geo of geometries) geo.dispose();
+    for (const mat of materials) mat.dispose();
+  }
+
   private resetWorldObjects(): void {
-    for (const c of this.chunkVisuals) this.worldGroup.remove(c.group);
-    for (const o of this.obstacles) this.worldGroup.remove(o.mesh);
-    for (const p of this.pickups) this.worldGroup.remove(p.mesh);
-    for (const s of this.sceneryItems) this.worldGroup.remove(s);
+    for (const c of this.chunkVisuals) {
+      this.worldGroup.remove(c.group);
+      this.disposeObject3D(c.group);
+    }
+    for (const o of this.obstacles) {
+      this.worldGroup.remove(o.mesh);
+      this.disposeObject3D(o.mesh);
+    }
+    for (const p of this.pickups) {
+      this.worldGroup.remove(p.mesh);
+      this.disposeObject3D(p.mesh);
+    }
+    for (const s of this.sceneryItems) {
+      this.worldGroup.remove(s);
+      this.disposeObject3D(s);
+    }
     this.chunkVisuals = [];
     this.obstacles = [];
     this.pickups = [];
@@ -815,14 +859,17 @@ export class WinterRunnerEngine {
     this.farthestChunkZ = -4;
 
     // Populate initial chunks ahead
-    for (let i = 0; i < 4; i++) {
+    const initialChunks = this.isMobile ? 3 : 4;
+    for (let i = 0; i < initialChunks; i++) {
       this.spawnNextChunk();
     }
 
-    // Populate initial winter town scenery on both flanks
-    while (this.lastSceneryZ > -130) {
+    // Populate initial scenery on both flanks (slightly lighter spacing on mobile GPUs)
+    const sceneryAheadZ = this.isMobile ? -92 : -130;
+    const sceneryStep = this.isMobile ? 11.2 : 8.4;
+    while (this.lastSceneryZ > sceneryAheadZ) {
       this.spawnSceneryPair(this.lastSceneryZ);
-      this.lastSceneryZ -= 8.4;
+      this.lastSceneryZ -= sceneryStep;
     }
 
     // Position actors cleanly (face camera together on Title screen!)
@@ -1397,21 +1444,26 @@ export class WinterRunnerEngine {
       s.position.z += moveDz;
       if (s.position.z > 22) {
         this.worldGroup.remove(s);
+        this.disposeObject3D(s);
         this.sceneryItems.splice(i, 1);
       }
     }
     this.lastSceneryZ += moveDz;
-    while (this.lastSceneryZ > -130) {
+    const sceneryAheadZ = this.isMobile ? -92 : -130;
+    const sceneryStep = this.isMobile ? 11.2 : 8.4;
+    while (this.lastSceneryZ > sceneryAheadZ) {
       this.spawnSceneryPair(this.lastSceneryZ);
-      this.lastSceneryZ -= 8.4;
+      this.lastSceneryZ -= sceneryStep;
     }
 
     // Remove old ground chunks & spawn fresh ones ahead
     while (this.chunkVisuals.length > 0 && this.chunkVisuals[0].zEnd > 22) {
       const old = this.chunkVisuals.shift()!;
       this.worldGroup.remove(old.group);
+      this.disposeObject3D(old.group);
     }
-    while (this.farthestChunkZ > -115) {
+    const chunkAheadZ = this.isMobile ? -86 : -115;
+    while (this.farthestChunkZ > chunkAheadZ) {
       this.spawnNextChunk();
     }
 
@@ -1450,6 +1502,7 @@ export class WinterRunnerEngine {
 
       if (obs.z > 20) {
         this.worldGroup.remove(obs.mesh);
+        this.disposeObject3D(obs.mesh);
         this.obstacles.splice(i, 1);
         continue;
       }
@@ -1500,6 +1553,7 @@ export class WinterRunnerEngine {
 
       if (p.collected || p.z > 14) {
         this.worldGroup.remove(p.mesh);
+        this.disposeObject3D(p.mesh);
         this.pickups.splice(i, 1);
         continue;
       }
@@ -1811,6 +1865,14 @@ export class WinterRunnerEngine {
     this.resizeObserver?.disconnect();
     this.audio.dispose();
     this.commentary.dispose();
+    for (const c of this.chunkVisuals) this.disposeObject3D(c.group);
+    for (const o of this.obstacles) this.disposeObject3D(o.mesh);
+    for (const p of this.pickups) this.disposeObject3D(p.mesh);
+    for (const s of this.sceneryItems) this.disposeObject3D(s);
+    this.disposeObject3D(this.skylineGroup);
+    this.disposeObject3D(this.hero.root);
+    this.disposeObject3D(this.juha.root);
+    this.disposeObject3D(this.guard.root);
     this.textures.dispose();
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
@@ -1819,6 +1881,7 @@ export class WinterRunnerEngine {
     this.curbMat.dispose();
     this.trackBedMat.dispose();
     this.waterMat.dispose();
+    this.sharedChunkMaterials.clear();
     this.renderer.dispose();
   }
 }

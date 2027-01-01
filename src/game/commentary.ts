@@ -646,9 +646,18 @@ export class KidCommentary {
     });
   }
 
-  private speakWithDeviceFallback(text: string, token: number): Promise<void> {
+  private async speakWithDeviceFallback(text: string, token: number): Promise<void> {
     // 1. Inside Android APK WebView, use native Android TextToSpeech bridge (works offline, never missing!)
     if (hasAndroidTts()) {
+      // On cold start, Android TTS onInit may finish ~0.5-1.2s after WebView loads
+      if (typeof window !== 'undefined' && typeof window.AndroidTTS?.isReady === 'function') {
+        const deadline = Date.now() + 1200;
+        while (!window.AndroidTTS.isReady() && Date.now() < deadline) {
+          if (token !== this.requestToken || this.muted) return;
+          await new Promise<void>((r) => window.setTimeout(r, 120));
+        }
+        if (token !== this.requestToken || this.muted) return;
+      }
       return new Promise<void>((resolve) => {
         let settled = false;
         const done = () => {
